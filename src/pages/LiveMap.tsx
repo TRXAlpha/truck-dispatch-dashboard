@@ -106,9 +106,18 @@ export const LiveMapPage: React.FC = () => {
       </Box>
 
       <Grid container spacing={3}>
-        <Grid size={{ xs: 12, lg: 8 }}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ p: 0, flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <Grid size={{ xs: 12, lg: 8 }} sx={{ display: 'flex' }}>
+          <Card sx={{ flex: 1, width: '100%', minHeight: 500, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <CardContent
+              sx={{
+                p: 0,
+                '&:last-child': { pb: 0 },
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: 500,
+              }}
+            >
               <LiveMapComponent
                 drivers={drivers}
                 trips={trips}

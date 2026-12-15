@@ -153,8 +153,16 @@ export const Dashboard: React.FC = () => {
 
       <StatsCards stats={stats} />
 
-      <Card sx={{ mb: 3 }} id="dashboard-map">
-        <CardContent sx={{ p: 0 }}>
+      <Card sx={{ mb: 3, overflow: 'hidden' }} id="dashboard-map">
+        <CardContent
+          sx={{
+            p: 0,
+            '&:last-child': { pb: 0 },
+            height: 500,
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
           <LiveMap
             drivers={drivers}
             trips={trips}

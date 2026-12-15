@@ -223,6 +223,28 @@ const MapControls: React.FC<{
   );
 };
 
+/** Keep Leaflet in sync when its flex/card container changes size. */
+const InvalidateSizeOnResize: React.FC = () => {
+  const map = useMap();
+
+  useEffect(() => {
+    const container = map.getContainer();
+    const invalidate = () => map.invalidateSize({ animate: false });
+    invalidate();
+
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', invalidate);
+      return () => window.removeEventListener('resize', invalidate);
+    }
+
+    const observer = new ResizeObserver(() => invalidate());
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [map]);
+
+  return null;
+};
+
 /**
  * Imperatively moves the Leaflet map when a trip is focused.
  * react-leaflet's center/zoom props are initial-only, so panning/zooming
@@ -347,16 +369,28 @@ export const LiveMap: React.FC<{
   const activeDrivers = drivers.filter(d => d.currentLocation && d.status !== 'offline');
 
   return (
-    <Box sx={{ position: 'relative', width: '100%', height: 500, borderRadius: 2, overflow: 'hidden' }}>
+    <Box
+      sx={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        minHeight: 500,
+        flex: 1,
+        alignSelf: 'stretch',
+        overflow: 'hidden',
+        borderRadius: 'inherit',
+      }}
+    >
       <MapContainer
         center={center}
         zoom={zoom}
         zoomControl={false}
         scrollWheelZoom={true}
         ref={mapRef}
-        style={{ width: '100%', height: '100%' }}
+        style={{ width: '100%', height: '100%', minHeight: '100%' }}
         whenReady={() => {}}
       >
+        <InvalidateSizeOnResize />
         <TileLayer
           url={showTraffic
             ? 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
