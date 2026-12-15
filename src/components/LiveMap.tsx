@@ -167,18 +167,19 @@ const MapMarkers: React.FC<MapMarkersProps> = ({
           </Popup>
         </Marker>
 
-        <Polyline
-          key={`route-${trip.id}-${isFocused ? 'focus' : 'base'}-${routePts.length}`}
-          positions={routePts}
-          pathOptions={{
-            color: isFocused ? '#F57F17' : '#1565C0',
-            weight: isFocused ? 6 : 3,
-            opacity: isFocused ? 0.95 : 0.55,
-            dashArray: isFocused ? undefined : '8, 12',
-            lineCap: 'round',
-            lineJoin: 'round',
-          }}
-        />
+        {isFocused && (
+          <Polyline
+            key={`route-${trip.id}-${routePts.length}`}
+            positions={routePts}
+            pathOptions={{
+              color: '#F57F17',
+              weight: 6,
+              opacity: 0.95,
+              lineCap: 'round',
+              lineJoin: 'round',
+            }}
+          />
+        )}
 
         {isFocused && (
           <CircleMarker
