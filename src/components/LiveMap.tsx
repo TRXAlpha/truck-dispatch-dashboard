@@ -2,13 +2,37 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, CircleMarker, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { Box, Typography, Button, Tooltip } from '@mui/material';
-import { DirectionsCar, LocationOn, MyLocation, ZoomIn, ZoomOut, Layers, Refresh } from '@mui/icons-material';
+import { DirectionsCar, LocationOn, MyLocation, ZoomIn, ZoomOut, Refresh } from '@mui/icons-material';
 import { Driver, Trip, Location as LocationType, MapMarker, DriverStatus } from '../types';
 import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 import 'leaflet/dist/leaflet.css';
 
 const DEFAULT_CENTER: [number, number] = [40.7589, -73.9851];
 const DEFAULT_ZOOM = 11;
+
+export type MapViewCommandType = 'center' | 'refresh' | 'zoomIn' | 'zoomOut';
+
+export interface MapViewCommand {
+  type: MapViewCommandType;
+  id: number;
+}
+
+function fitMapToDrivers(map: L.Map, drivers: Driver[]) {
+  const located = drivers.filter((d) => d.currentLocation);
+  if (located.length === 0) {
+    map.setView(DEFAULT_CENTER, DEFAULT_ZOOM, { animate: true });
+    return;
+  }
+  if (located.length === 1) {
+    const loc = located[0].currentLocation!;
+    map.setView([loc.latitude, loc.longitude], 13, { animate: true });
+    return;
+  }
+  const bounds = L.latLngBounds(
+    located.map((d) => [d.currentLocation!.latitude, d.currentLocation!.longitude] as [number, number]),
+  );
+  map.fitBounds(bounds.pad(0.2), { maxZoom: 13, animate: true });
+}
 
 const CAR_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="white"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5H6.5C5.84 5 5.28 5.42 5.07 6.01L3 12V20H5V14H7V20H17V14H19V20H21V12L18.92 6.01M17 18H7V14H17V18M19 18H5V12H19V18Z"/></svg>`;
 
@@ -277,15 +301,11 @@ const MapMarkers: React.FC<MapMarkersProps> = ({
 };
 
 const MapControls: React.FC<{
-  center: [number, number];
-  zoom: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onCenter: () => void;
   onRefresh: () => void;
-  showTraffic: boolean;
-  onToggleTraffic: () => void;
-}> = ({ center, zoom, onZoomIn, onZoomOut, onCenter, onRefresh, showTraffic, onToggleTraffic }) => {
+}> = ({ onZoomIn, onZoomOut, onCenter, onRefresh }) => {
   return (
     <Box
       sx={{
@@ -318,18 +338,36 @@ const MapControls: React.FC<{
           <Refresh fontSize="small" />
         </Button>
       </Tooltip>
-      <Tooltip title={showTraffic ? 'Hide Traffic' : 'Show Traffic'}>
-        <Button
-          variant={showTraffic ? 'contained' : 'outlined'}
-          size="small"
-          onClick={onToggleTraffic}
-          sx={{ minWidth: 36, borderRadius: 2 }}
-        >
-          <Layers fontSize="small" />
-        </Button>
-      </Tooltip>
     </Box>
   );
+};
+
+/** Apply page/floating map commands imperatively (react-leaflet center/zoom props are mount-only). */
+const MapViewCommander: React.FC<{
+  command: MapViewCommand | null;
+  drivers: Driver[];
+}> = ({ command, drivers }) => {
+  const map = useMap();
+  const lastId = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!command || lastId.current === command.id) return;
+    lastId.current = command.id;
+
+    if (command.type === 'zoomIn') {
+      map.setZoom(Math.min(map.getZoom() + 1, 18));
+      return;
+    }
+    if (command.type === 'zoomOut') {
+      map.setZoom(Math.max(map.getZoom() - 1, 3));
+      return;
+    }
+
+    fitMapToDrivers(map, drivers);
+    window.setTimeout(() => map.invalidateSize({ animate: false }), 250);
+  }, [command, drivers, map]);
+
+  return null;
 };
 
 /** Keep Leaflet in sync when its flex/card container changes size. */
@@ -448,32 +486,43 @@ export const LiveMap: React.FC<{
   onFocusedTripChange?: (tripId: string | undefined) => void;
   onMarkerClick: (marker: MapMarker) => void;
   onCenterMap: () => void;
-}> = ({ drivers, trips, selectedDriverId, focusedTripId, onFocusedTripChange, onMarkerClick, onCenterMap }) => {
-  const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER);
-  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
-  const [showTraffic, setShowTraffic] = useState(false);
+  viewCommand?: MapViewCommand | null;
+  onRefreshPositions?: () => void;
+}> = ({
+  drivers,
+  trips,
+  selectedDriverId,
+  focusedTripId,
+  onFocusedTripChange,
+  onMarkerClick,
+  onCenterMap,
+  viewCommand = null,
+  onRefreshPositions,
+}) => {
+  const [center] = useState<[number, number]>(DEFAULT_CENTER);
+  const [zoom] = useState(DEFAULT_ZOOM);
+  const [internalCommand, setInternalCommand] = useState<MapViewCommand | null>(null);
   const [roadRoutes, setRoadRoutes] = useState<Record<string, [number, number][]>>({});
   const mapRef = useRef<L.Map | null>(null);
   const focusedPickupRef = useRef<any>(null);
   const roadFetchedRef = useRef<Set<string>>(new Set());
 
   const driversOnMap = drivers.filter((d) => d.currentLocation);
+  const activeCommand = viewCommand && (!internalCommand || viewCommand.id >= internalCommand.id)
+    ? viewCommand
+    : internalCommand;
 
-  const handleZoomIn = () => setZoom((z) => Math.min(z + 1, 18));
-  const handleZoomOut = () => setZoom((z) => Math.max(z - 1, 3));
-  const handleCenter = () => {
-    if (driversOnMap.length > 0) {
-      const avgLat = driversOnMap.reduce((sum, d) => sum + (d.currentLocation?.latitude || 0), 0) / driversOnMap.length;
-      const avgLng = driversOnMap.reduce((sum, d) => sum + (d.currentLocation?.longitude || 0), 0) / driversOnMap.length;
-      setCenter([avgLat, avgLng]);
-      setZoom(11);
-    } else {
-      setCenter(DEFAULT_CENTER);
-      setZoom(DEFAULT_ZOOM);
-    }
+  const fireCommand = (type: MapViewCommandType) => {
+    setInternalCommand({ type, id: Date.now() });
   };
+
+  const handleZoomIn = () => fireCommand('zoomIn');
+  const handleZoomOut = () => fireCommand('zoomOut');
+  const handleCenter = () => fireCommand('center');
   const handleRefresh = () => {
-    handleCenter();
+    onRefreshPositions?.();
+    // Slight delay so marker positions update before fitting bounds.
+    window.setTimeout(() => fireCommand('refresh'), 50);
   };
 
   const loadRoadRoute = async (trip: Trip, force = false) => {
@@ -537,20 +586,12 @@ export const LiveMap: React.FC<{
         whenReady={() => {}}
       >
         <InvalidateSizeOnResize />
+        <MapViewCommander command={activeCommand} drivers={drivers} />
         <TileLayer
-          url={showTraffic
-            ? 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-            : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'}
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           maxZoom={19}
         />
-        {showTraffic && (
-          <TileLayer
-            url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
-            attribution='&copy; <a href="https://opentopomap.org">OpenTopoMap</a>'
-            opacity={0.6}
-          />
-        )}
         <MapMarkers
           drivers={drivers}
           trips={trips}
@@ -569,14 +610,10 @@ export const LiveMap: React.FC<{
       </MapContainer>
 
       <MapControls
-        center={center}
-        zoom={zoom}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onCenter={handleCenter}
         onRefresh={handleRefresh}
-        showTraffic={showTraffic}
-        onToggleTraffic={() => setShowTraffic(!showTraffic)}
       />
 
       <Box

@@ -9,6 +9,7 @@ interface TripsContextType {
   updateTrip: (trip: Trip) => void;
   deleteTrip: (tripId: string) => void;
   getTripsByDriver: (driverId: string) => Trip[];
+  refreshDriverLocations: () => void;
 }
 
 // Remove the old context, create fresh one
@@ -85,8 +86,34 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     return trips.filter(t => t.driverId === driverId);
   };
 
+  /** Simulate a GPS refresh: bump timestamps and nudge active drivers slightly. */
+  const refreshDriverLocations = () => {
+    const now = new Date().toISOString();
+    setDrivers((prev) => {
+      const updated = prev.map((driver) => {
+        if (!driver.currentLocation) return { ...driver, updatedAt: now };
+        if (driver.status === 'offline') {
+          return { ...driver, updatedAt: now };
+        }
+        const jitter = driver.status === 'on_trip' ? 0.0012 : 0.0004;
+        return {
+          ...driver,
+          updatedAt: now,
+          currentLocation: {
+            ...driver.currentLocation,
+            latitude: driver.currentLocation.latitude + (Math.random() - 0.5) * jitter,
+            longitude: driver.currentLocation.longitude + (Math.random() - 0.5) * jitter,
+            timestamp: now,
+          },
+        };
+      });
+      localStorage.setItem('trucktrack_drivers', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
   return (
-    <TripsContext.Provider value={{ trips, drivers, addTrip, updateTrip, deleteTrip, getTripsByDriver }}>
+    <TripsContext.Provider value={{ trips, drivers, addTrip, updateTrip, deleteTrip, getTripsByDriver, refreshDriverLocations }}>
       {children}
     </TripsContext.Provider>
   );

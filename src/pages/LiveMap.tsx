@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Card, CardContent, Typography, Button, Tooltip, Grid, Avatar } from '@mui/material';
-import { Refresh, MyLocation, Layers, DirectionsCar } from '@mui/icons-material';
-import { useAuth } from '../hooks/useAuth';
+import { Box, Card, CardContent, Typography, Button, Tooltip, Grid, Avatar, Snackbar, Alert } from '@mui/material';
+import { Refresh, MyLocation, DirectionsCar } from '@mui/icons-material';
 import { useTrips } from '../hooks/useTrips';
 import { useSearchParams } from 'react-router-dom';
-import { LiveMap as LiveMapComponent } from '../components/LiveMap';
+import { LiveMap as LiveMapComponent, MapViewCommand } from '../components/LiveMap';
 import { DriverDetailDialog } from '../components/DriverDetailDialog';
 import { TripForm } from '../components/TripForm';
 import { TripDetailDialog } from '../components/TripDetailDialog';
@@ -12,16 +11,16 @@ import { Trip } from '../types';
 import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 
 export const LiveMapPage: React.FC = () => {
-  const { company } = useAuth();
-  const { drivers, trips, addTrip } = useTrips();
+  const { drivers, trips, addTrip, refreshDriverLocations } = useTrips();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedDriverId, setSelectedDriverId] = useState<string | undefined>();
   const [showDriverDetail, setShowDriverDetail] = useState(false);
-  const [showTraffic, setShowTraffic] = useState(false);
   const [showTripForm, setShowTripForm] = useState(false);
   const [assignDriverId, setAssignDriverId] = useState<string | undefined>(undefined);
   const [focusedTripId, setFocusedTripId] = useState<string | undefined>();
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
+  const [viewCommand, setViewCommand] = useState<MapViewCommand | null>(null);
+  const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
   // Deep-link support: /live-map?trip=trip-001 focuses that trip on the map.
   useEffect(() => {
@@ -60,11 +59,16 @@ export const LiveMapPage: React.FC = () => {
   };
 
   const handleCenterMap = () => {
-    // Centering is handled inside LiveMapComponent via its own controls.
-    const mapped = drivers.filter((d) => d.currentLocation);
-    if (mapped[0]) {
-      setSelectedDriverId(mapped[0].id);
-    }
+    handleFocusedTripChange(undefined);
+    setViewCommand({ type: 'center', id: Date.now() });
+  };
+
+  const handleRefreshPositions = () => {
+    refreshDriverLocations();
+    handleFocusedTripChange(undefined);
+    setRefreshMessage('Fleet positions refreshed');
+    // Wait for driver state to commit before fitting the map.
+    window.setTimeout(() => setViewCommand({ type: 'refresh', id: Date.now() }), 100);
   };
 
   const driversOnMap = drivers.filter((d) => d.currentLocation);
@@ -94,18 +98,15 @@ export const LiveMapPage: React.FC = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Tooltip title="Toggle Traffic Layer">
-            <Button variant={showTraffic ? 'contained' : 'outlined'} onClick={() => setShowTraffic(!showTraffic)} startIcon={<Layers />}>
-              Traffic
-            </Button>
-          </Tooltip>
-          <Tooltip title="Center on Fleet">
+          <Tooltip title="Fit the map to all drivers">
             <Button variant="outlined" onClick={handleCenterMap} startIcon={<MyLocation />}>
               Center Fleet
             </Button>
           </Tooltip>
-          <Tooltip title="Refresh Positions">
-            <Button variant="outlined" startIcon={<Refresh />}>Refresh</Button>
+          <Tooltip title="Refresh driver GPS positions">
+            <Button variant="outlined" onClick={handleRefreshPositions} startIcon={<Refresh />}>
+              Refresh
+            </Button>
           </Tooltip>
         </Box>
       </Box>
@@ -131,6 +132,8 @@ export const LiveMapPage: React.FC = () => {
                 onFocusedTripChange={handleFocusedTripChange}
                 onMarkerClick={handleMapMarkerClick}
                 onCenterMap={handleCenterMap}
+                viewCommand={viewCommand}
+                onRefreshPositions={refreshDriverLocations}
               />
             </CardContent>
           </Card>
@@ -237,6 +240,17 @@ export const LiveMapPage: React.FC = () => {
         drivers={drivers}
         initialDriverId={assignDriverId}
       />
+
+      <Snackbar
+        open={!!refreshMessage}
+        autoHideDuration={2500}
+        onClose={() => setRefreshMessage(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="success" variant="filled" onClose={() => setRefreshMessage(null)}>
+          {refreshMessage}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 };
