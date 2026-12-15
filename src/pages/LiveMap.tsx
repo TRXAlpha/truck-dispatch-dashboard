@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Box, Card, CardContent, Typography, Button, Tooltip, Grid, Avatar } from '@mui/material';
-import { Refresh, MyLocation, Layers, DirectionsCar, Map } from '@mui/icons-material';
+import { Refresh, MyLocation, Layers, DirectionsCar } from '@mui/icons-material';
 import { useAuth } from '../hooks/useAuth';
 import { useTrips } from '../hooks/useTrips';
 import { useSearchParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { DriverDetailDialog } from '../components/DriverDetailDialog';
 import { TripForm } from '../components/TripForm';
 import { TripDetailDialog } from '../components/TripDetailDialog';
 import { Trip } from '../types';
+import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 
 export const LiveMapPage: React.FC = () => {
   const { company } = useAuth();
@@ -60,11 +61,13 @@ export const LiveMapPage: React.FC = () => {
 
   const handleCenterMap = () => {
     // Centering is handled inside LiveMapComponent via its own controls.
-    const activeDrivers = drivers.filter(d => d.currentLocation && d.status !== 'offline');
-    if (activeDrivers[0]) {
-      setSelectedDriverId(activeDrivers[0].id);
+    const mapped = drivers.filter((d) => d.currentLocation);
+    if (mapped[0]) {
+      setSelectedDriverId(mapped[0].id);
     }
   };
+
+  const driversOnMap = drivers.filter((d) => d.currentLocation);
 
   const handleAssignTrip = (driver: any) => {
     setAssignDriverId(driver?.id);
@@ -85,7 +88,9 @@ export const LiveMapPage: React.FC = () => {
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.primary' }}>Live Fleet Map</Typography>
           <Typography variant="body1" color="text.secondary">
-            Real-time driver positions • {drivers.filter(d => d.currentLocation && d.status !== 'offline').length} active
+            Real-time driver positions • {driversOnMap.length} on map
+            {' • '}
+            {drivers.filter((d) => d.status === 'offline').length} offline
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
@@ -135,27 +140,34 @@ export const LiveMapPage: React.FC = () => {
           <Card sx={{ mb: 3 }}>
             <CardContent sx={{ p: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-                <DirectionsCar sx={{ mr: 1, verticalAlign: 'middle', color: 'primary' }} /> Active Drivers
+                <DirectionsCar sx={{ mr: 1, verticalAlign: 'middle', color: 'primary' }} /> Drivers
               </Typography>
-              {drivers.filter(d => d.status !== 'offline').map((driver) => (
+              {drivers.map((driver) => (
                 <Box key={driver.id} sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 1, cursor: 'pointer', borderRadius: 1, '&:hover': { backgroundColor: 'action.hover' } }} onClick={() => handleViewDriver(driver)}>
                   <Avatar
-                    sx={{ width: 40, height: 40, fontSize: '0.875rem', fontWeight: 600 }}
-                    style={{ background: `hsl(${driver.id.charCodeAt(3) * 10 % 360}, 60%, 45%)` }}
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      fontSize: '0.875rem',
+                      fontWeight: 600,
+                      backgroundColor: STATUS_COLORS[driver.status],
+                      opacity: driver.status === 'offline' ? 0.85 : 1,
+                    }}
                   >
-                    {driver.name.split(' ').map(n => n[0]).join('')}
+                    {driver.name.split(' ').map((n) => n[0]).join('')}
                   </Avatar>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" sx={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{driver.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {driver.status === 'on_trip' ? 'On Trip' : driver.status === 'available' ? 'Available' : 'On Break'}
+                    <Typography variant="caption" sx={{ color: STATUS_COLORS[driver.status] }}>
+                      {STATUS_LABELS[driver.status] || driver.status}
+                      {!driver.currentLocation ? ' • No location' : ''}
                     </Typography>
                   </Box>
                 </Box>
               ))}
-              {drivers.filter(d => d.status !== 'offline').length === 0 && (
+              {drivers.length === 0 && (
                 <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                  No active drivers
+                  No drivers
                 </Typography>
               )}
             </CardContent>
@@ -168,16 +180,20 @@ export const LiveMapPage: React.FC = () => {
               </Typography>
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: '#1565C0', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
-                  <Typography variant="body2">Active Driver (on trip)</Typography>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.on_trip, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">On Trip</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: '#2E7D32', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
-                  <Typography variant="body2">Available Driver</Typography>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.available, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">Available</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: '#F57F17', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
-                  <Typography variant="body2">Driver on Break</Typography>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.break, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">On Break</Typography>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.offline, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">Offline (last location)</Typography>
                 </Box>
                 <Typography variant="caption" color="text.secondary" sx={{ borderTop: '1px solid', borderColor: 'divider', pt: 1, mt: 0.5 }}>Locations</Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

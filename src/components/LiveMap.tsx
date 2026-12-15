@@ -1,21 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, CircleMarker, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { Box, Typography, Chip, Avatar, Button, Tooltip, IconButton } from '@mui/material';
-import { DirectionsCar, LocalShipping, LocationOn, MyLocation, ZoomIn, ZoomOut, Layers, Refresh } from '@mui/icons-material';
-import { Driver, Trip, Location as LocationType, MapMarker } from '../types';
-import { STATUS_COLORS } from '../data/mockData';
+import { Box, Typography, Button, Tooltip } from '@mui/material';
+import { DirectionsCar, LocationOn, MyLocation, ZoomIn, ZoomOut, Layers, Refresh } from '@mui/icons-material';
+import { Driver, Trip, Location as LocationType, MapMarker, DriverStatus } from '../types';
+import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 import 'leaflet/dist/leaflet.css';
 
 const DEFAULT_CENTER: [number, number] = [40.7589, -73.9851];
 const DEFAULT_ZOOM = 11;
 
-const carIcon = new L.DivIcon({
-  className: 'custom-car-icon',
-  html: `<div style="background:#1565C0;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:3px solid white"><svg width="18" height="18" viewBox="0 0 24 24" fill="white"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5H6.5C5.84 5 5.28 5.42 5.07 6.01L3 12V20H5V14H7V20H17V14H19V20H21V12L18.92 6.01M17 18H7V14H17V18M19 18H5V12H19V18Z"/></svg></div>`,
-  iconSize: [32, 32],
-  iconAnchor: [16, 16],
-});
+const CAR_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="white"><path d="M18.92 6.01C18.72 5.42 18.16 5 17.5 5H6.5C5.84 5 5.28 5.42 5.07 6.01L3 12V20H5V14H7V20H17V14H19V20H21V12L18.92 6.01M17 18H7V14H17V18M19 18H5V12H19V18Z"/></svg>`;
+
+const driverIconCache = new Map<string, L.DivIcon>();
+
+function createDriverIcon(status: DriverStatus, selected = false): L.DivIcon {
+  const key = `${status}:${selected ? '1' : '0'}`;
+  const cached = driverIconCache.get(key);
+  if (cached) return cached;
+
+  const color = STATUS_COLORS[status] || STATUS_COLORS.offline;
+  const size = selected ? 36 : 32;
+  const opacity = status === 'offline' ? 0.8 : 1;
+  const border = selected ? '3px solid #FFD54F' : '3px solid white';
+  const icon = new L.DivIcon({
+    className: 'custom-driver-icon',
+    html: `<div style="background:${color};opacity:${opacity};width:${size}px;height:${size}px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.35);border:${border}">${CAR_SVG}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+  driverIconCache.set(key, icon);
+  return icon;
+}
 
 const pickupIcon = new L.DivIcon({
   className: 'custom-pickup-icon',
@@ -31,37 +47,77 @@ const deliveryIcon = new L.DivIcon({
   iconAnchor: [14, 14],
 });
 
-const currentLocationIcon = new L.DivIcon({
-  className: 'custom-current-icon',
-  html: `<div style="background:#F57F17;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:2px solid white"><svg width="14" height="14" viewBox="0 0 24 24" fill="white"><path d="M12 8C9.79 8 8 9.79 8 12S9.79 16 12 16 16 14.21 16 12 14.21 8 12 8ZM12 10C10.9 10 10 10.9 10 12S10.9 14 12 14 14 13.1 14 12 13.1 10 12 10Z"/></svg></div>`,
-  iconSize: [24, 24],
-  iconAnchor: [12, 12],
-});
+function formatElapsed(iso?: string): string {
+  if (!iso) return 'Unknown duration';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(ms) || ms < 0) return 'Just now';
+  const mins = Math.floor(ms / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) {
+    const rem = mins % 60;
+    return rem ? `${hours}h ${rem}m` : `${hours}h`;
+  }
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours ? `${days}d ${remHours}h` : `${days}d`;
+}
+
+function fallbackRoute(trip: Trip): [number, number][] {
+  if (trip.routePoints && trip.routePoints.length > 1) {
+    return trip.routePoints.map((p) => [p.latitude, p.longitude] as [number, number]);
+  }
+  return [
+    [trip.startLocation.latitude, trip.startLocation.longitude],
+    [trip.endLocation.latitude, trip.endLocation.longitude],
+  ];
+}
+
+async function fetchRoadRoute(start: LocationType, end: LocationType): Promise<[number, number][]> {
+  const url =
+    `https://router.project-osrm.org/route/v1/driving/` +
+    `${start.longitude},${start.latitude};${end.longitude},${end.latitude}` +
+    `?overview=full&geometries=geojson`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`OSRM ${res.status}`);
+  const data = await res.json();
+  const coords = data.routes?.[0]?.geometry?.coordinates as [number, number][] | undefined;
+  if (!coords?.length) throw new Error('No route geometry');
+  return coords.map(([lng, lat]) => [lat, lng] as [number, number]);
+}
 
 interface MapMarkersProps {
   drivers: Driver[];
   trips: Trip[];
   selectedDriverId?: string;
   focusedTripId?: string;
+  roadRoutes: Record<string, [number, number][]>;
   onMarkerClick: (marker: MapMarker) => void;
+  onPickupClick: (tripId: string) => void;
   onFocusedPickupMarker?: (marker: any) => void;
 }
 
-const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverId, focusedTripId, onMarkerClick, onFocusedPickupMarker }) => {
-  const activeTrips = trips.filter(t => t.status === 'in_progress');
-  const focusedTrip = focusedTripId ? trips.find(t => t.id === focusedTripId) : undefined;
+const MapMarkers: React.FC<MapMarkersProps> = ({
+  drivers,
+  trips,
+  selectedDriverId,
+  focusedTripId,
+  roadRoutes,
+  onMarkerClick,
+  onPickupClick,
+  onFocusedPickupMarker,
+}) => {
+  const activeTrips = trips.filter((t) => t.status === 'in_progress');
+  const focusedTrip = focusedTripId ? trips.find((t) => t.id === focusedTripId) : undefined;
   const focusedIsActive = !!focusedTrip && focusedTrip.status === 'in_progress';
   const visibleTrips = focusedTrip && !focusedIsActive ? [...activeTrips, focusedTrip] : activeTrips;
 
   const renderTrip = (trip: Trip) => {
     const isFocused = trip.id === focusedTripId;
-    const routePts: [number, number][] =
-      trip.routePoints && trip.routePoints.length > 1
-        ? trip.routePoints.map(p => [p.latitude, p.longitude] as [number, number])
-        : [
-            [trip.startLocation.latitude, trip.startLocation.longitude],
-            [trip.endLocation.latitude, trip.endLocation.longitude],
-          ];
+    const routePts = isFocused && roadRoutes[trip.id]?.length
+      ? roadRoutes[trip.id]
+      : fallbackRoute(trip);
 
     return (
       <React.Fragment key={trip.id}>
@@ -69,7 +125,13 @@ const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverI
           key={`pickup-${trip.id}`}
           position={[trip.startLocation.latitude, trip.startLocation.longitude]}
           icon={pickupIcon}
-          zIndexOffset={isFocused ? 1000 : 0}
+          zIndexOffset={isFocused ? 2500 : 1800}
+          eventHandlers={{
+            click: (event) => {
+              L.DomEvent.stopPropagation(event.originalEvent);
+              onPickupClick(trip.id);
+            },
+          }}
           ref={(marker) => {
             if (isFocused) onFocusedPickupMarker?.(marker);
           }}
@@ -78,8 +140,11 @@ const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverI
             <Box sx={{ p: 1, minWidth: 180 }}>
               <Typography variant="caption" color="text.secondary" gutterBottom>PICKUP</Typography>
               <Typography variant="body2" sx={{ fontWeight: 500 }}>{trip.startLocation.address}</Typography>
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                 Distance: {trip.distanceKm.toFixed(1)} km
+              </Typography>
+              <Typography variant="caption" color="primary" sx={{ display: 'block', mt: 0.5 }}>
+                Click to show road to delivery
               </Typography>
             </Box>
           </Popup>
@@ -89,7 +154,7 @@ const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverI
           key={`delivery-${trip.id}`}
           position={[trip.endLocation.latitude, trip.endLocation.longitude]}
           icon={deliveryIcon}
-          zIndexOffset={isFocused ? 1000 : 0}
+          zIndexOffset={isFocused ? 2400 : 1700}
         >
           <Popup>
             <Box sx={{ p: 1, minWidth: 180 }}>
@@ -103,14 +168,16 @@ const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverI
         </Marker>
 
         <Polyline
-          key={`route-${trip.id}`}
+          key={`route-${trip.id}-${isFocused ? 'focus' : 'base'}-${routePts.length}`}
           positions={routePts}
-          color={isFocused ? '#F57F17' : '#1565C0'}
-          weight={isFocused ? 5 : 3}
-          opacity={isFocused ? 0.95 : 0.6}
-          dashArray={isFocused ? undefined : '8, 12'}
-          lineCap="round"
-          lineJoin="round"
+          pathOptions={{
+            color: isFocused ? '#F57F17' : '#1565C0',
+            weight: isFocused ? 6 : 3,
+            opacity: isFocused ? 0.95 : 0.55,
+            dashArray: isFocused ? undefined : '8, 12',
+            lineCap: 'round',
+            lineJoin: 'round',
+          }}
         />
 
         {isFocused && (
@@ -130,12 +197,23 @@ const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverI
       {drivers.map((driver) => {
         if (!driver.currentLocation) return null;
         const isSelected = selectedDriverId === driver.id;
+        const statusLabel = STATUS_LABELS[driver.status] || driver.status;
+        const lastSeen = driver.currentLocation.timestamp || driver.updatedAt;
+        const elapsed = formatElapsed(lastSeen);
+        const statusDetail =
+          driver.status === 'offline'
+            ? `Offline for ${elapsed}`
+            : driver.status === 'break'
+              ? `On break for ${elapsed}`
+              : null;
+
         return (
           <Marker
             key={driver.id}
             position={[driver.currentLocation.latitude, driver.currentLocation.longitude]}
-            icon={isSelected ? currentLocationIcon : carIcon}
-            zIndexOffset={isSelected ? 1000 : 0}
+            icon={createDriverIcon(driver.status, isSelected)}
+            zIndexOffset={isSelected ? 1000 : driver.status === 'offline' ? 100 : 500}
+            opacity={driver.status === 'offline' ? 0.9 : 1}
           >
             <Popup
               autoClose={false}
@@ -145,14 +223,44 @@ const MapMarkers: React.FC<MapMarkersProps> = ({ drivers, trips, selectedDriverI
             >
               <Box sx={{ p: 1.5, minWidth: 200 }}>
                 <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{driver.name}</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                  {driver.vehicleId} • {driver.status.replace('_', ' ')}
+                <Typography
+                  variant="caption"
+                  sx={{
+                    display: 'inline-block',
+                    mt: 0.5,
+                    px: 1,
+                    py: 0.25,
+                    borderRadius: 1,
+                    backgroundColor: `${STATUS_COLORS[driver.status]}22`,
+                    color: STATUS_COLORS[driver.status],
+                    fontWeight: 600,
+                  }}
+                >
+                  {statusLabel}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                  {driver.vehicleId}
                 </Typography>
                 <Typography variant="caption" sx={{ display: 'block', mt: 1 }}>
-                  {driver.currentLocation?.address}
+                  {driver.status === 'offline' ? 'Last location: ' : ''}
+                  {driver.currentLocation.address}
                 </Typography>
+                {statusDetail && (
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                    {statusDetail}
+                  </Typography>
+                )}
                 <Box sx={{ mt: 1.5, display: 'flex', gap: 1 }}>
-                  <Button size="small" onClick={() => onMarkerClick({ id: driver.id, type: 'driver', position: [driver.currentLocation!.latitude, driver.currentLocation!.longitude], label: driver.name, driverId: driver.id })}>
+                  <Button
+                    size="small"
+                    onClick={() => onMarkerClick({
+                      id: driver.id,
+                      type: 'driver',
+                      position: [driver.currentLocation!.latitude, driver.currentLocation!.longitude],
+                      label: driver.name,
+                      driverId: driver.id,
+                    })}
+                  >
                     View Details
                   </Button>
                 </Box>
@@ -253,32 +361,30 @@ const InvalidateSizeOnResize: React.FC = () => {
  */
 const MapFocusController: React.FC<{
   focusedTrip?: Trip;
+  roadRoute?: [number, number][];
   pickupMarkerRef?: React.MutableRefObject<any>;
-}> = ({ focusedTrip, pickupMarkerRef }) => {
+}> = ({ focusedTrip, roadRoute, pickupMarkerRef }) => {
   const map = useMap();
-  const lastFocusedId = useRef<string | undefined>(undefined);
+  const lastFocusedKey = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!focusedTrip) {
-      lastFocusedId.current = undefined;
+      lastFocusedKey.current = undefined;
       return;
     }
-    if (lastFocusedId.current === focusedTrip.id) return;
-    lastFocusedId.current = focusedTrip.id;
 
-    const points: [number, number][] = [];
-    if (focusedTrip.routePoints && focusedTrip.routePoints.length > 1) {
-      focusedTrip.routePoints.forEach(p => points.push([p.latitude, p.longitude]));
-    } else {
-      points.push(
-        [focusedTrip.startLocation.latitude, focusedTrip.startLocation.longitude],
-        [focusedTrip.endLocation.latitude, focusedTrip.endLocation.longitude],
-      );
-    }
+    const routeKey = `${focusedTrip.id}:${roadRoute?.length ?? 0}`;
+    if (lastFocusedKey.current === routeKey) return;
+    lastFocusedKey.current = routeKey;
+
+    const points: [number, number][] = roadRoute?.length
+      ? roadRoute
+      : fallbackRoute(focusedTrip);
     if (points.length === 0) return;
 
     const bounds = L.latLngBounds(points);
     map.fitBounds(bounds.pad(0.15), { maxZoom: 15, animate: true });
+    window.setTimeout(() => map.invalidateSize({ animate: false }), 300);
 
     let cancelled = false;
     const tryOpen = () => {
@@ -308,7 +414,7 @@ const MapFocusController: React.FC<{
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [focusedTrip, map, pickupMarkerRef]);
+  }, [focusedTrip, roadRoute, map, pickupMarkerRef]);
 
   return null;
 };
@@ -342,31 +448,70 @@ export const LiveMap: React.FC<{
   onMarkerClick: (marker: MapMarker) => void;
   onCenterMap: () => void;
 }> = ({ drivers, trips, selectedDriverId, focusedTripId, onFocusedTripChange, onMarkerClick, onCenterMap }) => {
-  const [center, setCenter] = useState<[number, number]>([40.7589, -73.9851]);
-  const [zoom, setZoom] = useState(11);
+  const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER);
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [showTraffic, setShowTraffic] = useState(false);
+  const [roadRoutes, setRoadRoutes] = useState<Record<string, [number, number][]>>({});
   const mapRef = useRef<L.Map | null>(null);
   const focusedPickupRef = useRef<any>(null);
+  const roadFetchedRef = useRef<Set<string>>(new Set());
 
-  const handleZoomIn = () => setZoom(z => Math.min(z + 1, 18));
-  const handleZoomOut = () => setZoom(z => Math.max(z - 1, 3));
+  const driversOnMap = drivers.filter((d) => d.currentLocation);
+
+  const handleZoomIn = () => setZoom((z) => Math.min(z + 1, 18));
+  const handleZoomOut = () => setZoom((z) => Math.max(z - 1, 3));
   const handleCenter = () => {
-    const activeDrivers = drivers.filter(d => d.currentLocation && d.status !== 'offline');
-    if (activeDrivers.length > 0) {
-      const avgLat = activeDrivers.reduce((sum, d) => sum + (d.currentLocation?.latitude || 0), 0) / activeDrivers.length;
-      const avgLng = activeDrivers.reduce((sum, d) => sum + (d.currentLocation?.longitude || 0), 0) / activeDrivers.length;
+    if (driversOnMap.length > 0) {
+      const avgLat = driversOnMap.reduce((sum, d) => sum + (d.currentLocation?.latitude || 0), 0) / driversOnMap.length;
+      const avgLng = driversOnMap.reduce((sum, d) => sum + (d.currentLocation?.longitude || 0), 0) / driversOnMap.length;
       setCenter([avgLat, avgLng]);
       setZoom(11);
     } else {
-      setCenter([40.7589, -73.9851]);
-      setZoom(11);
+      setCenter(DEFAULT_CENTER);
+      setZoom(DEFAULT_ZOOM);
     }
   };
   const handleRefresh = () => {
     handleCenter();
   };
 
-  const activeDrivers = drivers.filter(d => d.currentLocation && d.status !== 'offline');
+  const loadRoadRoute = async (trip: Trip, force = false) => {
+    if (!force && roadFetchedRef.current.has(trip.id)) return;
+    try {
+      const points = await fetchRoadRoute(trip.startLocation, trip.endLocation);
+      roadFetchedRef.current.add(trip.id);
+      setRoadRoutes((prev) => ({ ...prev, [trip.id]: points }));
+    } catch {
+      setRoadRoutes((prev) => ({ ...prev, [trip.id]: prev[trip.id] ?? fallbackRoute(trip) }));
+    }
+  };
+
+  const handlePickupClick = (tripId: string) => {
+    const trip = trips.find((t) => t.id === tripId);
+    if (!trip) return;
+    // Show a route immediately, then upgrade to OSRM road geometry.
+    setRoadRoutes((prev) => ({ ...prev, [tripId]: prev[tripId] ?? fallbackRoute(trip) }));
+    onFocusedTripChange?.(tripId);
+    void loadRoadRoute(trip);
+  };
+
+  useEffect(() => {
+    if (!focusedTripId) return;
+    const trip = trips.find((t) => t.id === focusedTripId);
+    if (!trip) return;
+    setRoadRoutes((prev) => ({ ...prev, [trip.id]: prev[trip.id] ?? fallbackRoute(trip) }));
+    void loadRoadRoute(trip);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedTripId, trips]);
+
+  useEffect(() => {
+    trips
+      .filter((t) => t.status === 'in_progress')
+      .forEach((trip) => {
+        void loadRoadRoute(trip);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trips]);
 
   return (
     <Box
@@ -410,11 +555,14 @@ export const LiveMap: React.FC<{
           trips={trips}
           selectedDriverId={selectedDriverId}
           focusedTripId={focusedTripId}
+          roadRoutes={roadRoutes}
           onMarkerClick={onMarkerClick}
+          onPickupClick={handlePickupClick}
           onFocusedPickupMarker={(marker) => { focusedPickupRef.current = marker; }}
         />
         <MapFocusController
-          focusedTrip={focusedTripId ? trips.find(t => t.id === focusedTripId) : undefined}
+          focusedTrip={focusedTripId ? trips.find((t) => t.id === focusedTripId) : undefined}
+          roadRoute={focusedTripId ? roadRoutes[focusedTripId] : undefined}
           pickupMarkerRef={focusedPickupRef}
         />
       </MapContainer>
@@ -479,7 +627,7 @@ export const LiveMap: React.FC<{
         </Box>
       )}
 
-      {activeDrivers.length === 0 && !focusedTripId && (
+      {driversOnMap.length === 0 && !focusedTripId && (
         <Box
           sx={{
             position: 'absolute',
@@ -492,7 +640,7 @@ export const LiveMap: React.FC<{
           <Box sx={{ width: 64, height: 64, borderRadius: '50%', backgroundColor: 'primary.light', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <DirectionsCar fontSize="large" />
           </Box>
-          <Typography variant="h6" color="text.secondary">No active drivers on map</Typography>
+          <Typography variant="h6" color="text.secondary">No drivers on map</Typography>
           <Typography variant="body2" color="text.secondary">
             Drivers will appear here when they share their location
           </Typography>
