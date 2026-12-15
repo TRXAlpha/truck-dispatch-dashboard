@@ -74,7 +74,14 @@ const baseComponents = {
     styleOverrides: { root: { '& .MuiOutlinedInput-root': { borderRadius: 8, '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: '#90A4AE' }, '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: '#1565C0', borderWidth: 2 } } } },
   },
   MuiAppBar: {
-    styleOverrides: { root: { backgroundColor: '#FFFFFF', borderBottom: '1px solid #E8E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' } },
+    styleOverrides: {
+      root: {
+        backgroundColor: '#FFFFFF',
+        color: '#1A1A2E',
+        borderBottom: '1px solid #E8E8F0',
+        boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+      },
+    },
   },
   MuiDrawer: {
     styleOverrides: { paper: { borderRight: '1px solid #E8E8F0', backgroundColor: '#FFFFFF' } },
@@ -196,7 +203,13 @@ export const darkTheme = createTheme({
       styleOverrides: { root: { borderBottom: '1px solid #3A3A5E' } },
     },
     MuiAppBar: {
-      styleOverrides: { root: { backgroundColor: '#22223A', borderBottom: '1px solid #3A3A5E' } },
+      styleOverrides: {
+        root: {
+          backgroundColor: '#22223A',
+          color: '#EAEAEE',
+          borderBottom: '1px solid #3A3A5E',
+        },
+      },
     },
     MuiDrawer: {
       styleOverrides: { paper: { borderRight: '1px solid #3A3A5E', backgroundColor: '#22223A' } },
