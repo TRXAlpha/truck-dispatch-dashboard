@@ -24,7 +24,7 @@ export const TripCalendar: React.FC<{
   onEditTrip?: (trip: any) => void;
   onDeleteTrip?: (tripId: string) => void;
   onShowTripOnMap?: (trip: Trip) => void;
-}> = ({ trips, driverId, onViewTrip, onEditTrip, onDeleteTrip, onShowTripOnMap }) => {
+}> = ({ trips, driverId, onViewTrip, onShowTripOnMap }) => {
   const { drivers } = useTrips();
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
 
@@ -38,13 +38,12 @@ export const TripCalendar: React.FC<{
   );
 
   const filteredTrips = useMemo(
-    () => trips.filter(t => !driverId || t.driverId === driverId),
+    () => trips.filter((t) => !driverId || t.driverId === driverId),
     [trips, driverId],
   );
 
-  // Resolve selected trip against live trips so edits/deletes reflect immediately.
   const currentSelectedTrip = selectedTrip
-    ? trips.find(t => t.id === selectedTrip.id) || selectedTrip
+    ? trips.find((t) => t.id === selectedTrip.id) || selectedTrip
     : null;
 
   const events = useMemo(
@@ -60,7 +59,9 @@ export const TripCalendar: React.FC<{
           start: moment.utc(trip.scheduledStartTime).toDate(),
           end: moment.utc(trip.scheduledEndTime).toDate(),
           status: trip.status,
-          color: statusColors[trip.status],
+          backgroundColor: statusColors[trip.status],
+          borderColor: statusColors[trip.status],
+          textColor: '#FFFFFF',
           extendedProps: { tripId: trip.id, driverId: trip.driverId, status: trip.status },
         } as any;
       }),
@@ -69,9 +70,8 @@ export const TripCalendar: React.FC<{
 
   const handleEventClick = (info: any) => {
     const tripId = info.event.extendedProps?.tripId || info.event.id?.replace('evt-', '');
-    const trip = trips.find(t => t.id === tripId);
+    const trip = trips.find((t) => t.id === tripId);
     if (!trip) return;
-    // Parent owns the dialog when it provides onViewTrip (avoids duplicates).
     if (onViewTrip) {
       onViewTrip(trip);
       return;
@@ -80,73 +80,106 @@ export const TripCalendar: React.FC<{
   };
 
   const EventContent = (arg: any) => {
-    // FullCalendar via Preact passes the raw event API object; be defensive
-    // about the exact shape across versions.
     const fcEvent = arg?.event || arg?.eventInfo?.event || arg || {};
     const tripId: string | undefined =
       fcEvent.extendedProps?.tripId || fcEvent.id?.replace(/^evt-/, '') || undefined;
-    const trip = tripId ? trips.find(t => t.id === tripId) : undefined;
+    const trip = tripId ? trips.find((t) => t.id === tripId) : undefined;
     if (!trip) return null;
-    const ev: any = {
-      id: fcEvent.id,
-      tripId: trip.id,
-      driverId: trip.driverId,
-      driverName: safeGetDriverName(trip.driverId, driverMap),
-      title: fcEvent.title || `${safeGetDriverName(trip.driverId, driverMap)} trip`,
-      status: trip.status,
-    };
-    const driver = driverMap[ev.driverId];
+
+    const driverName = safeGetDriverName(trip.driverId, driverMap);
+    const initials = driverName.split(' ').map((n: string) => n[0]).join('');
     const timeText: string = arg?.timeText || arg?.eventInfo?.timeText || '';
+    const routeLabel = `${trip.startLocation.address?.split(',')[0] || 'Start'} → ${trip.endLocation.address?.split(',')[0] || 'End'}`;
+    const statusColor = statusColors[trip.status];
 
     return (
-      <Box sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.25, overflow: 'hidden', minHeight: 0, backgroundColor: 'transparent' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, overflow: 'hidden', flexShrink: 0 }}>
+      <Box
+        sx={{
+          px: 0.75,
+          py: 0.5,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 0.35,
+          overflow: 'hidden',
+          minHeight: 0,
+          width: '100%',
+          bgcolor: statusColor,
+          color: '#FFFFFF',
+          borderRadius: 1,
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
           <Avatar
-            sx={{ width: 24, height: 24, fontSize: '0.65rem', fontWeight: 600 }}
-            style={{ background: `hsl(${ev.driverId?.charCodeAt(0) * 10 % 360 || 0}, 60%, 45%)` }}
-            aria-label={`Driver: ${safeGetDriverName(ev.driverId, driverMap)}`}
+            sx={{
+              width: 20,
+              height: 20,
+              fontSize: '0.6rem',
+              fontWeight: 700,
+              bgcolor: 'rgba(255,255,255,0.22)',
+              color: '#FFFFFF',
+              flexShrink: 0,
+            }}
+            aria-label={`Driver: ${driverName}`}
           >
-            {safeGetDriverName(ev.driverId, driverMap)?.split(' ').map((n: string) => n[0]).join('')}
+            {initials}
           </Avatar>
           <Typography
+            component="span"
             variant="caption"
-            sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500, fontSize: '0.7rem' }}
+            sx={{
+              fontWeight: 700,
+              fontSize: '0.68rem',
+              color: '#FFFFFF',
+              whiteSpace: 'nowrap',
+            }}
           >
-            {timeText}
+            {timeText || driverName}
           </Typography>
         </Box>
         <Typography
+          component="span"
           variant="caption"
-          sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.7rem', lineHeight: 1.2, fontWeight: 400 }}
-          title={ev.title}
+          sx={{
+            fontSize: '0.68rem',
+            lineHeight: 1.25,
+            fontWeight: 500,
+            color: 'rgba(255,255,255,0.95)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            display: 'block',
+          }}
+          title={routeLabel}
         >
-          {ev.title}
+          {routeLabel}
         </Typography>
         <Chip
-          label={TRIP_STATUS_LABELS[ev.status]}
+          label={TRIP_STATUS_LABELS[trip.status]}
           size="small"
-          variant="outlined"
           sx={{
-            borderColor: `${statusColors[ev.status]}40`,
-            color: statusColors[ev.status],
+            alignSelf: 'flex-start',
+            height: 18,
             fontSize: '0.6rem',
-            height: 16,
-            px: 0.5,
+            fontWeight: 700,
+            bgcolor: 'rgba(255,255,255,0.22)',
+            color: '#FFFFFF',
+            border: 'none',
+            '& .MuiChip-label': { px: 0.75, color: '#FFFFFF' },
           }}
           role="status"
-          aria-label={`Trip ${TRIP_STATUS_LABELS[ev.status].toLowerCase()}`}
+          aria-label={`Trip ${TRIP_STATUS_LABELS[trip.status].toLowerCase()}`}
         />
-        {driver && (
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {driver.vehicleId || ''}
-          </Typography>
-        )}
       </Box>
     );
   };
 
   return (
-    <>
+    <Box
+      className="trip-calendar"
+      sx={{
+        '& .fc': { minHeight: 560 },
+      }}
+    >
       <FullCalendar
         plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
         initialView="dayGridMonth"
@@ -155,11 +188,18 @@ export const TripCalendar: React.FC<{
           center: 'title',
           right: 'dayGridMonth,timeGridWeek,timeGridDay',
         }}
+        buttonText={{
+          today: 'Today',
+          month: 'Month',
+          week: 'Week',
+          day: 'Day',
+        }}
         events={events}
         eventClick={handleEventClick}
         eventContent={EventContent}
         height="auto"
         editable={false}
+        dayMaxEvents={3}
       />
 
       <TripDetailDialog
@@ -169,6 +209,6 @@ export const TripCalendar: React.FC<{
         driver={currentSelectedTrip ? driverMap[currentSelectedTrip.driverId] || null : null}
         onShowOnMap={onShowTripOnMap}
       />
-    </>
+    </Box>
   );
 };
