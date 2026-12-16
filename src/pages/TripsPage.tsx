@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { Snackbar, Alert } from '@mui/material';
 import { Trip, TripStatus } from '../types';
 import { useTrips } from '../hooks/useTrips';
+import { useAuth } from '../hooks/useAuth';
 import { TRIP_STATUS_LABELS } from '../data/mockData';
 import { TripForm } from '../components/TripForm';
 import { TripDetailDialog } from '../components/TripDetailDialog';
@@ -28,6 +29,7 @@ const statusColors: Record<TripStatus, string> = {
 
 export const TripsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { company } = useAuth();
   const { trips, drivers, addTrip, updateTrip, deleteTrip } = useTrips();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TripStatus>('all');
@@ -79,7 +81,13 @@ export const TripsPage: React.FC = () => {
     if (editingTrip) {
       updateTrip({ ...editingTrip, ...tripData, updatedAt: now });
     } else {
-      addTrip({ id: `trip-${Date.now()}`, companyId: 'comp-001', ...tripData, createdAt: now, updatedAt: now });
+      addTrip({
+        id: crypto.randomUUID(),
+        companyId: company?.id || 'comp-001',
+        ...tripData,
+        createdAt: now,
+        updatedAt: now,
+      });
     }
     setShowTripForm(false);
     setEditingTrip(null);

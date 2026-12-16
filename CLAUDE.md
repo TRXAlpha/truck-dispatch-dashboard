@@ -6,7 +6,7 @@ A Material Design 3 trucking dispatcher dashboard for fleet management with driv
 
 The web dashboard (`src/`) stores all data locally in the browser - no backend API, no SMS notifications.
 
-The repo also contains a prototype Android driver app (`android/`) and a local Supabase schema (`supabase/`); see `ANDROID_SUPABASE.md`. The web dashboard is **not** connected to Supabase yet.
+The repo also contains a prototype Android driver app (`android/`) and a local Supabase schema (`supabase/`); see `ANDROID_SUPABASE.md`. The web dashboard talks to the same Supabase project when `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` are set; otherwise it falls back to mock/localStorage.
 
 ## Technology Stack
 

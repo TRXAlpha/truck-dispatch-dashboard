@@ -20,6 +20,7 @@
     "@fullcalendar/timegrid": "^6.1.22",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
+    "@supabase/supabase-js": "^2.120.1",
     "leaflet": "^1.9.4",
     "moment": "^2.31.0",
     "react": "^19.3.1",

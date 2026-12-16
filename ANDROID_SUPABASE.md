@@ -32,7 +32,14 @@ If the Tailnet IP changes: edit `android/app/src/main/res/xml/network_security_c
 3. Allow location permission.
 4. Start a trip, then check the Tracking tab. Set Battery to Unrestricted for this app, or the phone may stop tracking in the background.
 
+## Web dashboard (same database)
+1. Copy `.env.example` to `.env` and set:
+   - `VITE_SUPABASE_URL` — from `supabase status` (e.g. `http://127.0.0.1:54321`)
+   - `VITE_SUPABASE_ANON_KEY` — the `anon` key from `supabase status`
+2. `npm run dev` — login with company code `APEX-2024`.
+3. Drivers, trips, and map refresh read/write `public.drivers` / `public.trips` / `public.location_pings`.
+4. If env vars are missing, the web app stays in mock/localStorage mode (offline demo).
+
 ## Warnings
 - The database rules allow open access. This is for local prototype use only. Do not put this database on the public internet.
-- The web dashboard still uses mock data in the browser. It is not connected to this database yet.
 - The app was built and checked as a file. It was not tested on a real phone yet.

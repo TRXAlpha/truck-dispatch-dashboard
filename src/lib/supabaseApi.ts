@@ -1,0 +1,102 @@
+import { supabase, isSupabaseConfigured } from './supabase';
+import { mapCompany, mapDriver, mapTrip, tripToRow, ensureUuid } from './supabaseMappers';
+import type { DbCompany, DbDriver, DbLatestLocation, DbTrip } from './supabaseTypes';
+import type { Company, Driver, Trip } from '../types';
+
+function client() {
+  if (!isSupabaseConfigured() || !supabase) {
+    throw new Error('Supabase is not configured');
+  }
+  return supabase;
+}
+
+/** Look up a company by security code (dispatcher login). */
+export async function findCompanyByCode(code: string): Promise<Company | null> {
+  const { data, error } = await client()
+    .from('companies')
+    .select('id,name,security_code,created_at')
+    .eq('security_code', code.toUpperCase())
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapCompany(data as DbCompany) : null;
+}
+
+export async function findCompanyById(id: string): Promise<Company | null> {
+  const { data, error } = await client()
+    .from('companies')
+    .select('id,name,security_code,created_at')
+    .eq('id', id)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapCompany(data as DbCompany) : null;
+}
+
+/** Drivers for a company, with latest GPS ping merged when present. */
+export async function fetchDrivers(companyId: string): Promise<Driver[]> {
+  const db = client();
+  const [{ data: drivers, error: dErr }, { data: pings, error: pErr }] = await Promise.all([
+    db.from('drivers').select('*').eq('company_id', companyId).order('name'),
+    db.from('latest_location_by_driver').select('*').eq('company_id', companyId),
+  ]);
+  if (dErr) throw dErr;
+  if (pErr) throw pErr;
+
+  const pingByDriver = new Map<string, DbLatestLocation>();
+  for (const ping of (pings ?? []) as DbLatestLocation[]) {
+    pingByDriver.set(ping.driver_id, ping);
+  }
+
+  return ((drivers ?? []) as DbDriver[]).map((row) => mapDriver(row, pingByDriver.get(row.id)));
+}
+
+export async function fetchTrips(companyId: string): Promise<Trip[]> {
+  const { data, error } = await client()
+    .from('trips')
+    .select('*')
+    .eq('company_id', companyId)
+    .order('scheduled_start_time', { ascending: false });
+  if (error) throw error;
+  return ((data ?? []) as DbTrip[]).map(mapTrip);
+}
+
+export async function insertTrip(trip: Trip): Promise<Trip> {
+  const row = tripToRow({ ...trip, id: ensureUuid(trip.id) });
+  const { data, error } = await client()
+    .from('trips')
+    .insert(row)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapTrip(data as DbTrip);
+}
+
+export async function updateTripRow(trip: Trip): Promise<Trip> {
+  const row = tripToRow(trip);
+  const { id: _tripId, ...patch } = row;
+  void _tripId;
+  const { data, error } = await client()
+    .from('trips')
+    .update(patch)
+    .eq('id', trip.id)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapTrip(data as DbTrip);
+}
+
+export async function deleteTripRow(tripId: string): Promise<void> {
+  const { error } = await client().from('trips').delete().eq('id', tripId);
+  if (error) throw error;
+}
+
+/** Re-read latest pings only (Center Fleet / Refresh). */
+export async function fetchLatestLocations(companyId: string): Promise<DbLatestLocation[]> {
+  const { data, error } = await client()
+    .from('latest_location_by_driver')
+    .select('*')
+    .eq('company_id', companyId);
+  if (error) throw error;
+  return (data ?? []) as DbLatestLocation[];
+}

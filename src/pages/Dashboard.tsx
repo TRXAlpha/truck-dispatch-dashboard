@@ -121,7 +121,7 @@ export const Dashboard: React.FC = () => {
       setSnackbar({ open: true, message: 'Trip updated', severity: 'success' });
     } else {
       addTrip({
-        id: `trip-${Date.now()}`,
+        id: crypto.randomUUID(),
         companyId: company?.id || 'comp-001',
         ...tripData,
         createdAt: now,

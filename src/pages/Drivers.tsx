@@ -3,6 +3,7 @@ import { Box, Card, CardContent, Typography, Button, Chip, Avatar, TextField, To
 import { Add, Search, DirectionsCar, Person, Map, Visibility, LocalShipping } from '@mui/icons-material';
 import { Driver, DriverStatus } from '../types';
 import { useTrips } from '../hooks/useTrips';
+import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import { DriverDetailDialog } from '../components/DriverDetailDialog';
 import { TripForm } from '../components/TripForm';
@@ -12,6 +13,7 @@ import { Trip } from '../types';
 
 export const DriversPage: React.FC = () => {
   const navigate = useNavigate();
+  const { company } = useAuth();
   const { trips, drivers, addTrip, updateTrip } = useTrips();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DriverStatus>('all');
@@ -55,7 +57,7 @@ export const DriversPage: React.FC = () => {
     } else {
       addTrip({
         id: `trip-${Date.now()}`,
-        companyId: 'comp-001',
+        companyId: company?.id || 'comp-001',
         ...tripData,
         createdAt: now,
         updatedAt: now,

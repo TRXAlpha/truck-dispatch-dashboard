@@ -4,7 +4,7 @@ import { Save, Person, Business, Security, Palette, Notifications, DarkMode, Lig
 import { useAuth } from '../hooks/useAuth';
 
 export const Settings: React.FC = () => {
-  const { company } = useAuth();
+  const { company, usingSupabase } = useAuth();
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem('darkMode');
     return saved ? JSON.parse(saved) : false;
@@ -149,7 +149,9 @@ export const Settings: React.FC = () => {
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Built with React, TypeScript, Material Design 3, and Leaflet Maps.
-            All data is stored locally in your browser for privacy.
+            {usingSupabase
+              ? ' Data source: Supabase (prototype — open anon RLS; local/dev only).'
+              : ' Data source: browser localStorage mock (set VITE_SUPABASE_* to use the database).'}
           </Typography>
           <Typography variant="caption" color="text.disabled">
             © 2024 TruckTrack. Free for commercial use.

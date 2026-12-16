@@ -81,6 +81,8 @@ select distinct on (driver_id)
 from public.location_pings
 order by driver_id, recorded_at desc;
 
+grant select on public.latest_location_by_driver to anon, authenticated, service_role;
+
 alter table public.companies enable row level security;
 alter table public.drivers enable row level security;
 alter table public.trips enable row level security;
@@ -121,3 +123,17 @@ values
    'in_progress', 'Braila, Romania', 'Tulcea, Romania',
    45.2692, 27.9800, 45.1792, 28.8000, 85.0, 'per_km', 2.50,
    now() - interval '1 hour', now() + interval '1 hour', 'Demo trip in progress');
+
+-- Seed a couple of GPS pings so the web map has a live position for James.
+insert into public.location_pings (
+  company_id, driver_id, trip_id, latitude, longitude, accuracy, speed, bearing, recorded_at
+)
+select
+  '11111111-1111-1111-1111-111111111111',
+  '22222222-2222-2222-2222-222222222222',
+  t.id,
+  45.3200, 28.2000, 12, 62, 45, now() - interval '2 minutes'
+from public.trips t
+where t.driver_id = '22222222-2222-2222-2222-222222222222'
+  and t.status = 'in_progress'
+limit 1;

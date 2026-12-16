@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Box, Card, CardContent, Typography, Button, Tooltip, Grid, Avatar, Snackbar, Alert } from '@mui/material';
 import { Refresh, MyLocation, DirectionsCar } from '@mui/icons-material';
 import { useTrips } from '../hooks/useTrips';
+import { useAuth } from '../hooks/useAuth';
 import { useSearchParams } from 'react-router-dom';
 import { LiveMap as LiveMapComponent, MapViewCommand } from '../components/LiveMap';
 import { DriverDetailDialog } from '../components/DriverDetailDialog';
@@ -12,6 +13,7 @@ import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 
 export const LiveMapPage: React.FC = () => {
   const { drivers, trips, addTrip, refreshDriverLocations } = useTrips();
+  const { company } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedDriverId, setSelectedDriverId] = useState<string | undefined>();
   const [showDriverDetail, setShowDriverDetail] = useState(false);
@@ -81,7 +83,7 @@ export const LiveMapPage: React.FC = () => {
 
   const handleTripSubmit = (tripData: Omit<Trip, 'id' | 'companyId' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString();
-    addTrip({ id: `trip-${Date.now()}`, companyId: 'comp-001', ...tripData, createdAt: now, updatedAt: now });
+    addTrip({ id: crypto.randomUUID(), companyId: company?.id || 'comp-001', ...tripData, createdAt: now, updatedAt: now });
     setShowTripForm(false);
     setAssignDriverId(undefined);
   };
