@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Box, Card, CardContent, Typography, TextField, Button, Grid, Divider, Switch, Alert, Avatar } from '@mui/material';
 import { Save, Person, Business, Security, Palette, Notifications, DarkMode, LightMode } from '@mui/icons-material';
 import { useAuth } from '../hooks/useAuth';
+import { useTrips } from '../hooks/useTrips';
 
 export const Settings: React.FC = () => {
-  const { company } = useAuth();
+  const { company, usingSupabase } = useAuth();
+  const { lastSyncedAt, drivers, trips } = useTrips();
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem('darkMode');
     return saved ? JSON.parse(saved) : false;
@@ -149,7 +151,9 @@ export const Settings: React.FC = () => {
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             Built with React, TypeScript, Material Design 3, and Leaflet Maps.
-            All data is stored locally in your browser for privacy.
+            {usingSupabase
+              ? ` Data source: Supabase shared with the Android driver app (${drivers.length} drivers, ${trips.length} trips${lastSyncedAt ? `, last sync ${new Date(lastSyncedAt).toLocaleTimeString()}` : ''}). Prototype RLS is open — local/dev only.`
+              : ' Data source: browser localStorage mock (set VITE_SUPABASE_* to use the database).'}
           </Typography>
           <Typography variant="caption" color="text.disabled">
             © 2024 TruckTrack. Free for commercial use.

@@ -1,26 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Card, CardContent, Typography, Button, Tooltip, Grid, Avatar } from '@mui/material';
-import { Refresh, MyLocation, Layers, DirectionsCar, Map } from '@mui/icons-material';
-import { useAuth } from '../hooks/useAuth';
+import { Box, Card, CardContent, Typography, Button, Tooltip, Grid, Avatar, Snackbar, Alert } from '@mui/material';
+import { Refresh, MyLocation, DirectionsCar } from '@mui/icons-material';
 import { useTrips } from '../hooks/useTrips';
+import { useAuth } from '../hooks/useAuth';
 import { useSearchParams } from 'react-router-dom';
-import { LiveMap as LiveMapComponent } from '../components/LiveMap';
+import { LiveMap as LiveMapComponent, MapViewCommand } from '../components/LiveMap';
 import { DriverDetailDialog } from '../components/DriverDetailDialog';
 import { TripForm } from '../components/TripForm';
 import { TripDetailDialog } from '../components/TripDetailDialog';
 import { Trip } from '../types';
+import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 
 export const LiveMapPage: React.FC = () => {
+  const { drivers, trips, addTrip, refreshDriverLocations } = useTrips();
   const { company } = useAuth();
-  const { drivers, trips, addTrip } = useTrips();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedDriverId, setSelectedDriverId] = useState<string | undefined>();
   const [showDriverDetail, setShowDriverDetail] = useState(false);
-  const [showTraffic, setShowTraffic] = useState(false);
   const [showTripForm, setShowTripForm] = useState(false);
   const [assignDriverId, setAssignDriverId] = useState<string | undefined>(undefined);
   const [focusedTripId, setFocusedTripId] = useState<string | undefined>();
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
+  const [viewCommand, setViewCommand] = useState<MapViewCommand | null>(null);
+  const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
   // Deep-link support: /live-map?trip=trip-001 focuses that trip on the map.
   useEffect(() => {
@@ -59,12 +61,19 @@ export const LiveMapPage: React.FC = () => {
   };
 
   const handleCenterMap = () => {
-    // Centering is handled inside LiveMapComponent via its own controls.
-    const activeDrivers = drivers.filter(d => d.currentLocation && d.status !== 'offline');
-    if (activeDrivers[0]) {
-      setSelectedDriverId(activeDrivers[0].id);
-    }
+    handleFocusedTripChange(undefined);
+    setViewCommand({ type: 'center', id: Date.now() });
   };
+
+  const handleRefreshPositions = () => {
+    refreshDriverLocations();
+    handleFocusedTripChange(undefined);
+    setRefreshMessage('Fleet positions refreshed');
+    // Wait for driver state to commit before fitting the map.
+    window.setTimeout(() => setViewCommand({ type: 'refresh', id: Date.now() }), 100);
+  };
+
+  const driversOnMap = drivers.filter((d) => d.currentLocation);
 
   const handleAssignTrip = (driver: any) => {
     setAssignDriverId(driver?.id);
@@ -74,7 +83,7 @@ export const LiveMapPage: React.FC = () => {
 
   const handleTripSubmit = (tripData: Omit<Trip, 'id' | 'companyId' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString();
-    addTrip({ id: `trip-${Date.now()}`, companyId: 'comp-001', ...tripData, createdAt: now, updatedAt: now });
+    addTrip({ id: crypto.randomUUID(), companyId: company?.id || 'comp-001', ...tripData, createdAt: now, updatedAt: now });
     setShowTripForm(false);
     setAssignDriverId(undefined);
   };
@@ -85,30 +94,38 @@ export const LiveMapPage: React.FC = () => {
         <Box>
           <Typography variant="h4" sx={{ fontWeight: 700, color: 'text.primary' }}>Live Fleet Map</Typography>
           <Typography variant="body1" color="text.secondary">
-            Real-time driver positions • {drivers.filter(d => d.currentLocation && d.status !== 'offline').length} active
+            Real-time driver positions • {driversOnMap.length} on map
+            {' • '}
+            {drivers.filter((d) => d.status === 'offline').length} offline
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Tooltip title="Toggle Traffic Layer">
-            <Button variant={showTraffic ? 'contained' : 'outlined'} onClick={() => setShowTraffic(!showTraffic)} startIcon={<Layers />}>
-              Traffic
-            </Button>
-          </Tooltip>
-          <Tooltip title="Center on Fleet">
+          <Tooltip title="Fit the map to all drivers">
             <Button variant="outlined" onClick={handleCenterMap} startIcon={<MyLocation />}>
               Center Fleet
             </Button>
           </Tooltip>
-          <Tooltip title="Refresh Positions">
-            <Button variant="outlined" startIcon={<Refresh />}>Refresh</Button>
+          <Tooltip title="Refresh driver GPS positions">
+            <Button variant="outlined" onClick={handleRefreshPositions} startIcon={<Refresh />}>
+              Refresh
+            </Button>
           </Tooltip>
         </Box>
       </Box>
 
       <Grid container spacing={3}>
-        <Grid size={{ xs: 12, lg: 8 }}>
-          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <CardContent sx={{ p: 0, flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <Grid size={{ xs: 12, lg: 8 }} sx={{ display: 'flex' }}>
+          <Card sx={{ flex: 1, width: '100%', minHeight: 500, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <CardContent
+              sx={{
+                p: 0,
+                '&:last-child': { pb: 0 },
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: 500,
+              }}
+            >
               <LiveMapComponent
                 drivers={drivers}
                 trips={trips}
@@ -117,6 +134,8 @@ export const LiveMapPage: React.FC = () => {
                 onFocusedTripChange={handleFocusedTripChange}
                 onMarkerClick={handleMapMarkerClick}
                 onCenterMap={handleCenterMap}
+                viewCommand={viewCommand}
+                onRefreshPositions={refreshDriverLocations}
               />
             </CardContent>
           </Card>
@@ -126,27 +145,34 @@ export const LiveMapPage: React.FC = () => {
           <Card sx={{ mb: 3 }}>
             <CardContent sx={{ p: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-                <DirectionsCar sx={{ mr: 1, verticalAlign: 'middle', color: 'primary' }} /> Active Drivers
+                <DirectionsCar sx={{ mr: 1, verticalAlign: 'middle', color: 'primary' }} /> Drivers
               </Typography>
-              {drivers.filter(d => d.status !== 'offline').map((driver) => (
+              {drivers.map((driver) => (
                 <Box key={driver.id} sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 1, cursor: 'pointer', borderRadius: 1, '&:hover': { backgroundColor: 'action.hover' } }} onClick={() => handleViewDriver(driver)}>
                   <Avatar
-                    sx={{ width: 40, height: 40, fontSize: '0.875rem', fontWeight: 600 }}
-                    style={{ background: `hsl(${driver.id.charCodeAt(3) * 10 % 360}, 60%, 45%)` }}
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      fontSize: '0.875rem',
+                      fontWeight: 600,
+                      backgroundColor: STATUS_COLORS[driver.status],
+                      opacity: driver.status === 'offline' ? 0.85 : 1,
+                    }}
                   >
-                    {driver.name.split(' ').map(n => n[0]).join('')}
+                    {driver.name.split(' ').map((n) => n[0]).join('')}
                   </Avatar>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography variant="body2" sx={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{driver.name}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {driver.status === 'on_trip' ? 'On Trip' : driver.status === 'available' ? 'Available' : 'On Break'}
+                    <Typography variant="caption" sx={{ color: STATUS_COLORS[driver.status] }}>
+                      {STATUS_LABELS[driver.status] || driver.status}
+                      {!driver.currentLocation ? ' • No location' : ''}
                     </Typography>
                   </Box>
                 </Box>
               ))}
-              {drivers.filter(d => d.status !== 'offline').length === 0 && (
+              {drivers.length === 0 && (
                 <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
-                  No active drivers
+                  No drivers
                 </Typography>
               )}
             </CardContent>
@@ -159,16 +185,20 @@ export const LiveMapPage: React.FC = () => {
               </Typography>
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: '#1565C0', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
-                  <Typography variant="body2">Active Driver (on trip)</Typography>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.on_trip, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">On Trip</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: '#2E7D32', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
-                  <Typography variant="body2">Available Driver</Typography>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.available, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">Available</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: '#F57F17', boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
-                  <Typography variant="body2">Driver on Break</Typography>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.break, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">On Break</Typography>
+                </Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ width: 16, height: 16, borderRadius: '50%', background: STATUS_COLORS.offline, boxShadow: '0 2px 4px rgba(0,0,0,0.3)' }} />
+                  <Typography variant="body2">Offline (last location)</Typography>
                 </Box>
                 <Typography variant="caption" color="text.secondary" sx={{ borderTop: '1px solid', borderColor: 'divider', pt: 1, mt: 0.5 }}>Locations</Typography>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -212,6 +242,17 @@ export const LiveMapPage: React.FC = () => {
         drivers={drivers}
         initialDriverId={assignDriverId}
       />
+
+      <Snackbar
+        open={!!refreshMessage}
+        autoHideDuration={2500}
+        onClose={() => setRefreshMessage(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert severity="success" variant="filled" onClose={() => setRefreshMessage(null)}>
+          {refreshMessage}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 };

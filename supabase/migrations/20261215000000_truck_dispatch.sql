@@ -4,6 +4,17 @@
 
 create extension if not exists pgcrypto;
 
+-- Local Postgres (no Supabase Docker) may lack these roles; Supabase already has them.
+do $$
+begin
+  if not exists (select from pg_roles where rolname = 'anon') then
+    create role anon nologin;
+  end if;
+  if not exists (select from pg_roles where rolname = 'authenticated') then
+    create role authenticated nologin;
+  end if;
+end $$;
+
 create table if not exists public.companies (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -81,6 +92,18 @@ select distinct on (driver_id)
 from public.location_pings
 order by driver_id, recorded_at desc;
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.companies, public.drivers, public.trips, public.location_pings to anon, authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
+grant select on public.latest_location_by_driver to anon, authenticated;
+
+do $$
+begin
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant select on public.latest_location_by_driver to service_role;
+  end if;
+end $$;
+
 alter table public.companies enable row level security;
 alter table public.drivers enable row level security;
 alter table public.trips enable row level security;
@@ -121,3 +144,17 @@ values
    'in_progress', 'Braila, Romania', 'Tulcea, Romania',
    45.2692, 27.9800, 45.1792, 28.8000, 85.0, 'per_km', 2.50,
    now() - interval '1 hour', now() + interval '1 hour', 'Demo trip in progress');
+
+-- Seed a couple of GPS pings so the web map has a live position for James.
+insert into public.location_pings (
+  company_id, driver_id, trip_id, latitude, longitude, accuracy, speed, bearing, recorded_at
+)
+select
+  '11111111-1111-1111-1111-111111111111',
+  '22222222-2222-2222-2222-222222222222',
+  t.id,
+  45.3200, 28.2000, 12, 62, 45, now() - interval '2 minutes'
+from public.trips t
+where t.driver_id = '22222222-2222-2222-2222-222222222222'
+  and t.status = 'in_progress'
+limit 1;

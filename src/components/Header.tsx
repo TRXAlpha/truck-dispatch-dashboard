@@ -38,13 +38,12 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, title }) => {
   };
 
   return (
-    <AppBar position="sticky" elevation={0} sx={{ zIndex: 1100 }}>
+    <AppBar position="sticky" color="default" elevation={0} sx={{ zIndex: 1100 }}>
       <Toolbar>
         <IconButton
-          color="inherit"
           edge="start"
           onClick={onMenuClick}
-          sx={{ mr: 1.5, borderRadius: 2 }}
+          sx={{ mr: 1.5, borderRadius: 2, color: 'text.primary' }}
           aria-label="Open navigation menu"
         >
           <MenuIcon />

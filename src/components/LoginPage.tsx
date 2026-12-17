@@ -8,7 +8,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 
 export const LoginPage: React.FC = () => {
-  const { login, isLoading: authLoading } = useAuth();
+  const { login, isLoading: authLoading, usingSupabase } = useAuth();
   const navigate = useNavigate();
   const [code, setCode] = useState('');
   const [phone, setPhone] = useState('');
@@ -21,11 +21,15 @@ export const LoginPage: React.FC = () => {
     setError('');
     setIsSubmitting(true);
     
-    const success = await login(code.trim().toUpperCase());
-    if (!success) {
-      setError('Invalid security code. Please check with your administrator.');
-    } else {
-      navigate('/', { replace: true });
+    try {
+      const success = await login(code.trim().toUpperCase());
+      if (!success) {
+        setError('Invalid security code. Please check with your administrator.');
+      } else {
+        navigate('/', { replace: true });
+      }
+    } catch {
+      setError('Cannot reach the database. Check that the local API is running.');
     }
     setIsSubmitting(false);
   };
@@ -118,10 +122,14 @@ export const LoginPage: React.FC = () => {
 
           <Box sx={{ mt: 4, p: 2, borderRadius: 2, backgroundColor: 'action.hover' }}>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-              Demo Codes (for testing):
+              {usingSupabase
+                ? 'Prototype login (Supabase company.security_code):'
+                : 'Demo codes (mock mode — set VITE_SUPABASE_* to use the database):'}
             </Typography>
             <Typography variant="caption" color="text.primary" sx={{ display: 'block' }}>
-              APEX-2024 &nbsp;|&nbsp; TRUCK-7890 &nbsp;|&nbsp; HAUL-4455
+              {usingSupabase
+                ? 'APEX-2024'
+                : 'APEX-2024  |  TRUCK-7890  |  HAUL-4455'}
             </Typography>
           </Box>
         </CardContent>
