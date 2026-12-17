@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds talk to local PostgREST / Supabase over HTTP on LAN or Tailnet.
+     Release keeps the stricter main config. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -4,6 +4,17 @@
 
 create extension if not exists pgcrypto;
 
+-- Local Postgres (no Supabase Docker) may lack these roles; Supabase already has them.
+do $$
+begin
+  if not exists (select from pg_roles where rolname = 'anon') then
+    create role anon nologin;
+  end if;
+  if not exists (select from pg_roles where rolname = 'authenticated') then
+    create role authenticated nologin;
+  end if;
+end $$;
+
 create table if not exists public.companies (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -81,7 +92,17 @@ select distinct on (driver_id)
 from public.location_pings
 order by driver_id, recorded_at desc;
 
-grant select on public.latest_location_by_driver to anon, authenticated, service_role;
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.companies, public.drivers, public.trips, public.location_pings to anon, authenticated;
+grant usage, select on all sequences in schema public to anon, authenticated;
+grant select on public.latest_location_by_driver to anon, authenticated;
+
+do $$
+begin
+  if exists (select from pg_roles where rolname = 'service_role') then
+    grant select on public.latest_location_by_driver to service_role;
+  end if;
+end $$;
 
 alter table public.companies enable row level security;
 alter table public.drivers enable row level security;

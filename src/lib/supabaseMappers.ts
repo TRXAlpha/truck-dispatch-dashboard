@@ -50,7 +50,13 @@ export function mapDriver(row: DbDriver, ping?: DbLatestLocation | null): Driver
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     currentLocation: ping
-      ? locationFrom(ping.latitude, ping.longitude, undefined, ping.recorded_at, ping.accuracy)
+      ? locationFrom(
+          ping.latitude,
+          ping.longitude,
+          `${ping.latitude.toFixed(4)}, ${ping.longitude.toFixed(4)}`,
+          ping.recorded_at,
+          ping.accuracy,
+        )
       : undefined,
   };
 }

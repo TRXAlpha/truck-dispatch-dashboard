@@ -21,11 +21,15 @@ export const LoginPage: React.FC = () => {
     setError('');
     setIsSubmitting(true);
     
-    const success = await login(code.trim().toUpperCase());
-    if (!success) {
-      setError('Invalid security code. Please check with your administrator.');
-    } else {
-      navigate('/', { replace: true });
+    try {
+      const success = await login(code.trim().toUpperCase());
+      if (!success) {
+        setError('Invalid security code. Please check with your administrator.');
+      } else {
+        navigate('/', { replace: true });
+      }
+    } catch {
+      setError('Cannot reach the database. Check that the local API is running.');
     }
     setIsSubmitting(false);
   };

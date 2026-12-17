@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, Card, CardContent, Typography, Button, Chip, Avatar, TextField, Tooltip, IconButton } from '@mui/material';
+import { Box, Card, CardContent, Typography, Button, Chip, Avatar, TextField, Tooltip, IconButton, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
 import { Add, Search, DirectionsCar, Person, Map, Visibility, LocalShipping } from '@mui/icons-material';
 import { Driver, DriverStatus } from '../types';
 import { useTrips } from '../hooks/useTrips';
@@ -13,8 +13,8 @@ import { Trip } from '../types';
 
 export const DriversPage: React.FC = () => {
   const navigate = useNavigate();
-  const { company } = useAuth();
-  const { trips, drivers, addTrip, updateTrip } = useTrips();
+  const { company, usingSupabase } = useAuth();
+  const { trips, drivers, addTrip, addDriver, updateTrip } = useTrips();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DriverStatus>('all');
   const [showDriverDetail, setShowDriverDetail] = useState(false);
@@ -22,6 +22,11 @@ export const DriversPage: React.FC = () => {
   const [showTripForm, setShowTripForm] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
+  const [showAddDriver, setShowAddDriver] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newLicense, setNewLicense] = useState('');
+  const [adding, setAdding] = useState(false);
 
   const filteredDrivers = drivers.filter(d => {
     const matchesSearch = d.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -56,7 +61,7 @@ export const DriversPage: React.FC = () => {
       updateTrip({ ...editingTrip, ...tripData, updatedAt: now });
     } else {
       addTrip({
-        id: `trip-${Date.now()}`,
+        id: crypto.randomUUID(),
         companyId: company?.id || 'comp-001',
         ...tripData,
         createdAt: now,
@@ -84,9 +89,14 @@ export const DriversPage: React.FC = () => {
             {drivers.length} drivers • {statusCounts.available} available • {statusCounts.on_trip} on trip
           </Typography>
         </Box>
-        <Tooltip title="Create new trip for available driver">
-          <Button variant="contained" startIcon={<Add />} onClick={() => { setEditingTrip(null); setShowTripForm(true); }}>Assign Trip</Button>
-        </Tooltip>
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Button variant="outlined" startIcon={<Person />} onClick={() => setShowAddDriver(true)}>
+            Add Driver
+          </Button>
+          <Tooltip title="Create new trip for available driver">
+            <Button variant="contained" startIcon={<Add />} onClick={() => { setEditingTrip(null); setShowTripForm(true); }}>Assign Trip</Button>
+          </Tooltip>
+        </Box>
       </Box>
 
       <Card sx={{ mb: 3 }}>
@@ -226,6 +236,46 @@ export const DriversPage: React.FC = () => {
         drivers={drivers}
         initialDriverId={selectedDriver?.id}
       />
+
+      <Dialog open={showAddDriver} onClose={() => setShowAddDriver(false)} fullWidth maxWidth="xs">
+        <DialogTitle>Add driver</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            {usingSupabase
+              ? 'The Android app signs in with this phone number and the company security code.'
+              : 'Saved in this browser. Connect Supabase so the Android app can use the same driver.'}
+          </Typography>
+          <TextField label="Name" value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
+          <TextField
+            label="Phone"
+            value={newPhone}
+            onChange={(e) => setNewPhone(e.target.value)}
+            placeholder="0729718100"
+            helperText="Driver app login. Spaces and +40 prefixes still match."
+          />
+          <TextField label="License (optional)" value={newLicense} onChange={(e) => setNewLicense(e.target.value)} />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setShowAddDriver(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            disabled={adding || !newName.trim() || !newPhone.trim()}
+            onClick={async () => {
+              setAdding(true);
+              const ok = await addDriver({ name: newName, phone: newPhone, licenseNumber: newLicense });
+              setAdding(false);
+              if (ok) {
+                setShowAddDriver(false);
+                setNewName('');
+                setNewPhone('');
+                setNewLicense('');
+              }
+            }}
+          >
+            Save driver
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };

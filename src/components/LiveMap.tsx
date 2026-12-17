@@ -370,6 +370,22 @@ const MapViewCommander: React.FC<{
   return null;
 };
 
+/** Fit once when the first driver GPS ping arrives (Supabase / Android phones). */
+const FitFleetWhenLocated: React.FC<{ drivers: Driver[] }> = ({ drivers }) => {
+  const map = useMap();
+  const fitted = useRef(false);
+
+  useEffect(() => {
+    if (fitted.current) return;
+    if (!drivers.some((d) => d.currentLocation)) return;
+    fitted.current = true;
+    fitMapToDrivers(map, drivers);
+    window.setTimeout(() => map.invalidateSize({ animate: false }), 250);
+  }, [drivers, map]);
+
+  return null;
+};
+
 /** Keep Leaflet in sync when its flex/card container changes size. */
 const InvalidateSizeOnResize: React.FC = () => {
   const map = useMap();
@@ -586,6 +602,7 @@ export const LiveMap: React.FC<{
         whenReady={() => {}}
       >
         <InvalidateSizeOnResize />
+        <FitFleetWhenLocated drivers={drivers} />
         <MapViewCommander command={activeCommand} drivers={drivers} />
         <TileLayer
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

@@ -72,6 +72,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -403,8 +404,8 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun reload() {
-        loading = true
+    fun reload(showSpinner: Boolean = true) {
+        if (showSpinner) loading = true
         scope.launch {
             runCatching { SupabaseClient.tripsForDriver(session.driverId) }
                 .onSuccess { trips = it; error = null }
@@ -413,7 +414,13 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
         }
     }
 
-    LaunchedEffect(session.driverId) { reload() }
+    LaunchedEffect(session.driverId) {
+        reload()
+        while (true) {
+            delay(8_000)
+            reload(showSpinner = false)
+        }
+    }
 
     val scheduledCount = trips.count { it.status == "scheduled" }
     val activeCount = trips.count { it.status == "in_progress" }
@@ -428,10 +435,11 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
             Column {
                 Text("My trips", fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Trips assigned to you by the dispatcher.",
+                    "Trips assigned to you by the dispatcher. This list refreshes automatically.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                 )
+                TextButton(onClick = { reload() }) { Text("Refresh trips") }
             }
         }
         if (!loading && error == null && trips.isNotEmpty()) {
@@ -988,6 +996,12 @@ private fun ProfileScreen(session: Session, padding: PaddingValues, onSignOut: (
         ProfileRow(Icons.Filled.Person, "Driver", session.driverName)
         Spacer(Modifier.height(12.dp))
         ProfileRow(Icons.Filled.Phone, "Phone", session.phone)
+        Spacer(Modifier.height(12.dp))
+        ProfileRow(
+            Icons.Filled.Business,
+            "Dispatcher database",
+            com.truckdispatch.driver.BuildConfig.SUPABASE_URL,
+        )
         Spacer(Modifier.height(28.dp))
         FilledTonalButton(
             onClick = onSignOut,

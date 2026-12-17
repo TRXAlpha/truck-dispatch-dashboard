@@ -8,7 +8,9 @@ import {
   fetchDrivers,
   fetchLatestLocations,
   fetchTrips,
+  insertDriver,
   insertTrip,
+  updateDriverStatus,
   updateTripRow,
 } from '../lib/supabaseApi';
 import { ensureUuid } from '../lib/supabaseMappers';
@@ -18,7 +20,9 @@ interface TripsContextType {
   drivers: Driver[];
   loading: boolean;
   error: string | null;
+  lastSyncedAt: string | null;
   addTrip: (trip: Trip) => void;
+  addDriver: (input: { name: string; phone: string; licenseNumber?: string }) => Promise<boolean>;
   updateTrip: (trip: Trip) => void;
   deleteTrip: (tripId: string) => void;
   getTripsByDriver: (driverId: string) => Trip[];
@@ -27,6 +31,7 @@ interface TripsContextType {
 }
 
 const TripsContext = createContext<TripsContextType | undefined>(undefined);
+const POLL_MS = 8000;
 
 function readLocalTrips(): Trip[] {
   const saved = localStorage.getItem('trucktrack_trips');
@@ -54,6 +59,21 @@ function readLocalDrivers(): Driver[] {
   return MOCK_DRIVERS;
 }
 
+/** Apply dispatcher trip status onto the assigned driver's row. */
+async function syncDriverForTrip(trip: Trip, previous?: Trip) {
+  if (trip.status === 'in_progress') {
+    await updateDriverStatus(trip.driverId, 'on_trip', trip.id);
+    return;
+  }
+  if (trip.status === 'completed' || trip.status === 'cancelled') {
+    await updateDriverStatus(trip.driverId, 'available', null);
+    return;
+  }
+  if (previous && previous.driverId !== trip.driverId && previous.status === 'in_progress') {
+    await updateDriverStatus(previous.driverId, 'available', null);
+  }
+}
+
 export function TripsProvider({ children }: { children: ReactNode }) {
   const { company, usingSupabase } = useAuth();
   const [trips, setTrips] = useState<Trip[]>(() => (isSupabaseConfigured() ? [] : readLocalTrips()));
@@ -62,17 +82,16 @@ export function TripsProvider({ children }: { children: ReactNode }) {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
-  // Persist mock mode only — Supabase is source of truth when configured.
   useEffect(() => {
     if (usingSupabase) return;
     localStorage.setItem('trucktrack_trips', JSON.stringify(trips));
     localStorage.setItem('trucktrack_drivers', JSON.stringify(drivers));
   }, [trips, drivers, usingSupabase]);
 
-  const loadFromSupabase = useCallback(async (companyId: string) => {
-    setLoading(true);
-    setError(null);
+  const loadFromSupabase = useCallback(async (companyId: string, quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const [nextDrivers, nextTrips] = await Promise.all([
         fetchDrivers(companyId),
@@ -80,11 +99,13 @@ export function TripsProvider({ children }: { children: ReactNode }) {
       ]);
       setDrivers(nextDrivers);
       setTrips(nextTrips);
+      setError(null);
+      setLastSyncedAt(new Date().toISOString());
     } catch (err) {
       console.error('Failed to load fleet from Supabase', err);
       setError(err instanceof Error ? err.message : 'Failed to load fleet data');
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
@@ -100,6 +121,10 @@ export function TripsProvider({ children }: { children: ReactNode }) {
       return;
     }
     void loadFromSupabase(company.id);
+    const timer = window.setInterval(() => {
+      void loadFromSupabase(company.id, true);
+    }, POLL_MS);
+    return () => window.clearInterval(timer);
   }, [company?.id, usingSupabase, loadFromSupabase]);
 
   const addTrip = (trip: Trip) => {
@@ -116,7 +141,8 @@ export function TripsProvider({ children }: { children: ReactNode }) {
       void (async () => {
         try {
           const saved = await insertTrip(withIds);
-          setTrips((prev) => [...prev, saved]);
+          setTrips((prev) => [saved, ...prev.filter((t) => t.id !== saved.id)]);
+          setLastSyncedAt(new Date().toISOString());
         } catch (err) {
           console.error('insertTrip failed', err);
           setError(err instanceof Error ? err.message : 'Failed to create trip');
@@ -128,13 +154,53 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     setTrips((prev) => [...prev, withIds]);
   };
 
+  const addDriver = async (input: { name: string; phone: string; licenseNumber?: string }) => {
+    const companyId = company?.id;
+    if (!input.name.trim() || !input.phone.trim()) return false;
+
+    if (usingSupabase && companyId) {
+      try {
+        const saved = await insertDriver({
+          companyId,
+          name: input.name,
+          phone: input.phone,
+          licenseNumber: input.licenseNumber,
+        });
+        setDrivers((prev) => [...prev, saved].sort((a, b) => a.name.localeCompare(b.name)));
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (err) {
+        console.error('insertDriver failed', err);
+        setError(err instanceof Error ? err.message : 'Failed to add driver');
+        return false;
+      }
+    }
+
+    const now = new Date().toISOString();
+    const local: Driver = {
+      id: `drv-${Date.now()}`,
+      companyId: companyId || 'comp-001',
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      licenseNumber: input.licenseNumber?.trim() || '',
+      licenseExpiry: '',
+      status: 'available',
+      createdAt: now,
+      updatedAt: now,
+    };
+    setDrivers((prev) => [...prev, local]);
+    return true;
+  };
+
   const updateTrip = (trip: Trip) => {
+    const previous = trips.find((t) => t.id === trip.id);
     const next = { ...trip, updatedAt: new Date().toISOString() };
     if (usingSupabase) {
       void (async () => {
         try {
           const saved = await updateTripRow(next);
-          setTrips((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
+          await syncDriverForTrip(saved, previous);
+          if (company?.id) await loadFromSupabase(company.id, true);
         } catch (err) {
           console.error('updateTrip failed', err);
           setError(err instanceof Error ? err.message : 'Failed to update trip');
@@ -146,11 +212,14 @@ export function TripsProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteTrip = (tripId: string) => {
+    const existing = trips.find((t) => t.id === tripId);
     if (usingSupabase) {
       void (async () => {
         try {
           await deleteTripRow(tripId);
+          if (existing) await updateDriverStatus(existing.driverId, 'available', null);
           setTrips((prev) => prev.filter((t) => t.id !== tripId));
+          if (company?.id) await loadFromSupabase(company.id, true);
         } catch (err) {
           console.error('deleteTrip failed', err);
           setError(err instanceof Error ? err.message : 'Failed to delete trip');
@@ -185,6 +254,7 @@ export function TripsProvider({ children }: { children: ReactNode }) {
               };
             }),
           );
+          setLastSyncedAt(new Date().toISOString());
         } catch (err) {
           console.error('refreshDriverLocations failed', err);
           setError(err instanceof Error ? err.message : 'Failed to refresh locations');
@@ -193,7 +263,6 @@ export function TripsProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    // Mock mode: jitter active drivers slightly.
     const now = new Date().toISOString();
     setDrivers((prev) => {
       const updated = prev.map((driver) => {
@@ -227,7 +296,9 @@ export function TripsProvider({ children }: { children: ReactNode }) {
         drivers,
         loading,
         error,
+        lastSyncedAt,
         addTrip,
+        addDriver,
         updateTrip,
         deleteTrip,
         getTripsByDriver,

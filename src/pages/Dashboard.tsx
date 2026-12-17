@@ -19,8 +19,8 @@ import { Trip } from '../types';
 
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate();
-  const { company } = useAuth();
-  const { trips, drivers, addTrip, updateTrip, deleteTrip } = useTrips();
+  const { company, usingSupabase } = useAuth();
+  const { trips, drivers, addTrip, updateTrip, deleteTrip, error, lastSyncedAt } = useTrips();
   const [snackbar, setSnackbar] = useState<{ open: boolean; message?: string; severity?: 'success' | 'info' | 'error' }>({ open: false });
   const [selectedDriver, setSelectedDriver] = useState<any | null>(null);
   const [showDriverDetail, setShowDriverDetail] = useState(false);
@@ -143,6 +143,17 @@ export const Dashboard: React.FC = () => {
           <Typography variant="body1" color="text.secondary">
             {company?.name} • {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
           </Typography>
+          {usingSupabase && (
+            <Typography variant="caption" color="text.secondary">
+              Shared with the Android driver app
+              {lastSyncedAt ? ` • synced ${new Date(lastSyncedAt).toLocaleTimeString()}` : ''}
+            </Typography>
+          )}
+          {error && (
+            <Typography variant="caption" color="error" sx={{ display: 'block' }}>
+              {error}
+            </Typography>
+          )}
         </Box>
         <Tooltip title="Create new trip">
           <Button variant="contained" startIcon={<Add />} onClick={handleNewTrip} sx={{ height: 48 }}>

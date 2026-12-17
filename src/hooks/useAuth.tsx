@@ -106,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (err) {
         console.error('Supabase login failed', err);
-        return false;
+        throw err;
       }
     }
 

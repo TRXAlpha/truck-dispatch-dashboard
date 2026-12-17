@@ -100,3 +100,42 @@ export async function fetchLatestLocations(companyId: string): Promise<DbLatestL
   if (error) throw error;
   return (data ?? []) as DbLatestLocation[];
 }
+
+/** Register a driver so the Android app can sign in with this phone. */
+export async function insertDriver(input: {
+  companyId: string;
+  name: string;
+  phone: string;
+  licenseNumber?: string;
+}): Promise<Driver> {
+  const { data, error } = await client()
+    .from('drivers')
+    .insert({
+      company_id: input.companyId,
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      license_number: input.licenseNumber?.trim() || null,
+      status: 'available',
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapDriver(data as DbDriver);
+}
+
+/** Keep driver.status / current_trip_id in sync when the dispatcher changes a trip. */
+export async function updateDriverStatus(
+  driverId: string,
+  status: DbDriver['status'],
+  currentTripId: string | null,
+): Promise<void> {
+  const { error } = await client()
+    .from('drivers')
+    .update({
+      status,
+      current_trip_id: currentTripId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', driverId);
+  if (error) throw error;
+}
