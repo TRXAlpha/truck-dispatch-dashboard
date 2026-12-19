@@ -14,6 +14,7 @@ import {
   updateTripRow,
 } from '../lib/supabaseApi';
 import { ensureUuid } from '../lib/supabaseMappers';
+import { resolvePlaceName } from '../lib/placeName';
 
 interface TripsContextType {
   trips: Trip[];
@@ -238,6 +239,13 @@ export function TripsProvider({ children }: { children: ReactNode }) {
         try {
           const pings = await fetchLatestLocations(company.id);
           const byId = new Map(pings.map((p) => [p.driver_id, p]));
+          const located = await Promise.all(
+            pings.map(async (ping) => ({
+              ping,
+              address: await resolvePlaceName(ping.latitude, ping.longitude),
+            })),
+          );
+          const addressByDriver = new Map(located.map((item) => [item.ping.driver_id, item.address]));
           setDrivers((prev) =>
             prev.map((driver) => {
               const ping = byId.get(driver.id);
@@ -250,6 +258,7 @@ export function TripsProvider({ children }: { children: ReactNode }) {
                   longitude: ping.longitude,
                   accuracy: ping.accuracy ?? undefined,
                   timestamp: ping.recorded_at,
+                  address: addressByDriver.get(driver.id),
                 },
               };
             }),
