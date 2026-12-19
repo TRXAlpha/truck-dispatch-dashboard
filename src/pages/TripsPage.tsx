@@ -13,12 +13,25 @@ import CheckCircle from '@mui/icons-material/CheckCircle';
 import Schedule from '@mui/icons-material/Schedule';
 import { useNavigate } from 'react-router-dom';
 import { Snackbar, Alert } from '@mui/material';
-import { Trip, TripStatus } from '../types';
+import { Driver, Trip, TripStatus } from '../types';
 import { useTrips } from '../hooks/useTrips';
 import { useAuth } from '../hooks/useAuth';
 import { TRIP_STATUS_LABELS } from '../data/mockData';
 import { TripForm } from '../components/TripForm';
 import { TripDetailDialog } from '../components/TripDetailDialog';
+import { useTripRemainingKm } from '../hooks/useTripRemainingKm';
+
+function TripDistanceCell({ trip, driver }: { trip: Trip; driver?: Driver | null }) {
+  const remainingKm = useTripRemainingKm(trip, driver);
+  return (
+    <Box>
+      <Typography variant="body2">{trip.distanceKm.toFixed(1)} km</Typography>
+      <Typography variant="caption" color="text.secondary">
+        {remainingKm == null ? 'Checking km left' : `${remainingKm.toFixed(1)} km left`}
+      </Typography>
+    </Box>
+  );
+}
 
 const statusColors: Record<TripStatus, string> = {
   scheduled: '#1565C0',
@@ -204,7 +217,7 @@ export const TripsPage: React.FC = () => {
                       </Box>
                     </TableCell>
                     <TableCell>
-                      <Typography variant="body2">{trip.distanceKm.toFixed(1)} km</Typography>
+                      <TripDistanceCell trip={trip} driver={drivers.find((d) => d.id === trip.driverId)} />
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">{new Date(trip.scheduledStartTime).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Typography>

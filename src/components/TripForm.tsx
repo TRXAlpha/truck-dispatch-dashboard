@@ -5,6 +5,7 @@ import {
   Autocomplete, RadioGroup, Radio, FormControlLabel, Switch
 } from '@mui/material';
 import { Driver, Trip, Location, PayoutType } from '../types';
+import { roadDistanceKm, straightLineKm } from '../lib/roadDistance';
 
 interface LocationOption {
   value: string;
@@ -101,22 +102,20 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
     const start = locationOptions.find(o => o.value === formData.startLocationKey)?.location;
     const end = locationOptions.find(o => o.value === formData.endLocationKey)?.location;
     if (start && end) {
-      const distance = calculateDistance(start, end);
-      setCalculatedDistance(distance);
-      setFormData(prev => ({ ...prev, estimatedDurationMinutes: Math.round(distance * 1.5) + 15 }));
+      const fallback = straightLineKm(start, end);
+      setCalculatedDistance(fallback);
+      setFormData(prev => ({ ...prev, estimatedDurationMinutes: Math.round(fallback * 1.5) + 15 }));
+      let cancelled = false;
+      void roadDistanceKm(start, end).then((distance) => {
+        if (cancelled) return;
+        setCalculatedDistance(distance);
+        setFormData(prev => ({ ...prev, estimatedDurationMinutes: Math.round(distance * 1.5) + 15 }));
+      });
+      return () => {
+        cancelled = true;
+      };
     }
   }, [formData.startLocationKey, formData.endLocationKey]);
-
-  const calculateDistance = (loc1: any, loc2: any): number => {
-    const R = 6371;
-    const dLat = (loc2.latitude - loc1.latitude) * Math.PI / 180;
-    const dLon = (loc2.longitude - loc1.longitude) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(loc1.latitude * Math.PI / 180) * Math.cos(loc2.latitude * Math.PI / 180) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return Math.round(R * c * 10) / 10;
-  };
 
   const handleChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));

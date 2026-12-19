@@ -10,6 +10,7 @@ import {
 } from '@mui/icons-material';
 import { Trip, Driver } from '../types';
 import { TRIP_STATUS_LABELS } from '../data/mockData';
+import { useTripRemainingKm } from '../hooks/useTripRemainingKm';
 
 export const TRIP_STATUS_COLORS: Record<string, string> = {
   scheduled: '#1565C0',
@@ -54,6 +55,7 @@ interface TripDetailDialogProps {
 export const TripDetailDialog: React.FC<TripDetailDialogProps> = ({
   open, onClose, trip, driver, onShowOnMap, onViewDriver
 }) => {
+  const remainingKm = useTripRemainingKm(trip, driver);
   if (!trip) return null;
 
   const color = TRIP_STATUS_COLORS[trip.status] || '#757575';
@@ -118,9 +120,12 @@ export const TripDetailDialog: React.FC<TripDetailDialogProps> = ({
               color="default"
               sx={{ backgroundColor: `${color}15`, color, borderColor: `${color}40`, fontWeight: 600 }}
             />
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, textAlign: 'right' }}>
               {trip.distanceKm.toFixed(1)} km
               <Typography component="span" variant="caption" color="text.secondary"> total</Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                {remainingKm == null ? 'Checking km left' : `${remainingKm.toFixed(1)} km left`}
+              </Typography>
             </Typography>
           </Box>
 
@@ -198,6 +203,7 @@ export const TripDetailDialog: React.FC<TripDetailDialogProps> = ({
           <Grid size={{ xs: 12, sm: 6 }}>
             {detailRow(<HourglassBottom fontSize="small" />, 'End', formatDateTime(trip.scheduledEndTime))}
             {detailRow(<RouteIcon fontSize="small" />, 'Total distance', `${trip.distanceKm.toFixed(1)} km`)}
+            {detailRow(<RouteIcon fontSize="small" />, 'Distance left', remainingKm == null ? 'Checking…' : `${remainingKm.toFixed(1)} km`)}
           </Grid>
         </Grid>
 

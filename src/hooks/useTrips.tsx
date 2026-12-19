@@ -15,6 +15,7 @@ import {
 } from '../lib/supabaseApi';
 import { ensureUuid } from '../lib/supabaseMappers';
 import { resolvePlaceName } from '../lib/placeName';
+import { roadDistanceKm } from '../lib/roadDistance';
 
 interface TripsContextType {
   trips: Trip[];
@@ -33,6 +34,23 @@ interface TripsContextType {
 
 const TripsContext = createContext<TripsContextType | undefined>(undefined);
 const POLL_MS = 8000;
+
+/** Replace a hand-entered distance with the current road distance and save it. */
+async function correctTripDistances(trips: Trip[]): Promise<Trip[]> {
+  return Promise.all(
+    trips.map(async (trip) => {
+      const roadKm = await roadDistanceKm(trip.startLocation, trip.endLocation);
+      if (Math.abs(roadKm - trip.distanceKm) < 0.15) return trip;
+      const corrected = { ...trip, distanceKm: roadKm, updatedAt: new Date().toISOString() };
+      try {
+        return await updateTripRow(corrected);
+      } catch (err) {
+        console.error('Could not save corrected trip distance', err);
+        return corrected;
+      }
+    }),
+  );
+}
 
 function readLocalTrips(): Trip[] {
   const saved = localStorage.getItem('trucktrack_trips');
@@ -94,10 +112,11 @@ export function TripsProvider({ children }: { children: ReactNode }) {
   const loadFromSupabase = useCallback(async (companyId: string, quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const [nextDrivers, nextTrips] = await Promise.all([
+      const [nextDrivers, fetchedTrips] = await Promise.all([
         fetchDrivers(companyId),
         fetchTrips(companyId),
       ]);
+      const nextTrips = await correctTripDistances(fetchedTrips);
       setDrivers(nextDrivers);
       setTrips(nextTrips);
       setError(null);

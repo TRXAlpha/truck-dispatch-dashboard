@@ -11,6 +11,7 @@ import {
 import { Driver, Trip } from '../types';
 import { STATUS_LABELS, STATUS_COLORS } from '../data/mockData';
 import { formatDateTime } from './TripDetailDialog';
+import { useTripRemainingKm } from '../hooks/useTripRemainingKm';
 
 interface DriverDetailDialogProps {
   open: boolean;
@@ -28,6 +29,19 @@ const statusColors: Record<string, string> = {
   completed: '#2E7D32',
   cancelled: '#C62828',
 };
+
+function ActiveTripDistance({ trip, driver }: { trip: Trip; driver: Driver }) {
+  const remainingKm = useTripRemainingKm(trip, driver);
+  return (
+    <Grid size={{ xs: 12, sm: 6 }}>
+      <Typography variant="caption" color="text.secondary" gutterBottom>Distance</Typography>
+      <Typography variant="body2" sx={{ fontWeight: 500 }}>{trip.distanceKm.toFixed(1)} km</Typography>
+      <Typography variant="caption" color="text.secondary">
+        {remainingKm == null ? 'Checking km left' : `${remainingKm.toFixed(1)} km left`}
+      </Typography>
+    </Grid>
+  );
+}
 
 export const DriverDetailDialog: React.FC<DriverDetailDialogProps> = ({
   open, onClose, driver, trips, onAssignTrip, onViewTrip, onShowTripOnMap
@@ -184,10 +198,7 @@ export const DriverDetailDialog: React.FC<DriverDetailDialogProps> = ({
                 <Typography variant="caption" color="text.secondary" gutterBottom>Delivery</Typography>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>{activeTrip.endLocation.address}</Typography>
               </Grid>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <Typography variant="caption" color="text.secondary" gutterBottom>Distance</Typography>
-                <Typography variant="body2" sx={{ fontWeight: 500 }}>{activeTrip.distanceKm.toFixed(1)} km</Typography>
-              </Grid>
+              <ActiveTripDistance trip={activeTrip} driver={driver} />
               <Grid size={{ xs: 12, sm: 6 }}>
                 <Typography variant="caption" color="text.secondary" gutterBottom>Started</Typography>
                 <Typography variant="body2" sx={{ fontWeight: 500 }}>

@@ -138,7 +138,7 @@ insert into public.trips (company_id, driver_id, status, start_label, end_label,
 values
   ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
    'scheduled', 'Braila, Romania', 'Galati, Romania',
-   45.2692, 27.9800, 45.4440, 28.0084, 55.4, 'per_km', 2.50,
+   45.2692, 27.9800, 45.4440, 28.0084, 22.1, 'per_km', 2.50,
    now() + interval '1 hour', now() + interval '2 hours', 'Demo scheduled trip'),
   ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
    'in_progress', 'Braila, Romania', 'Tulcea, Romania',
