@@ -24,15 +24,14 @@ export const LiveMapPage: React.FC = () => {
   const [viewCommand, setViewCommand] = useState<MapViewCommand | null>(null);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
-  // Deep-link support: /live-map?trip=trip-001 focuses that trip on the map.
+  // Deep-link support: /live-map?trip=<id> focuses that trip once the fleet has loaded.
+  // Trips arrive after the first paint, so this cannot run only on mount.
   useEffect(() => {
     const tripParam = searchParams.get('trip');
     if (tripParam && trips.some(t => t.id === tripParam)) {
       setFocusedTripId(tripParam);
     }
-    // One-shot: intentional — only apply on first mount / param change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, trips]);
 
   const handleFocusedTripChange = (tripId: string | undefined) => {
     setFocusedTripId(tripId);
