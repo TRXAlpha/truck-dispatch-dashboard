@@ -13,13 +13,15 @@ interface DriverFormDialogProps {
   onClose: () => void;
   onSave: (input: DriverInput) => Promise<DriverResult>;
   onRemove: (driver: Driver) => Promise<DriverResult>;
+  /** Finished (completed or cancelled) trips of this driver: deleted with the driver. */
+  finishedTripCount?: number;
   /** Called with the saved driver after a successful save. */
   onSaved: (driver: Driver, isNew: boolean) => void;
 }
 
 /** Add or edit a driver. Shows the reason when a save fails. */
 export const DriverFormDialog: React.FC<DriverFormDialogProps> = ({
-  open, driver, usingSupabase, onClose, onSave, onRemove, onSaved,
+  open, driver, usingSupabase, onClose, onSave, onRemove, onSaved, finishedTripCount = 0,
 }) => {
   // The page remounts this dialog (key) for each open, so initial state is enough.
   const [name, setName] = useState(driver?.name ?? '');
@@ -87,6 +89,13 @@ export const DriverFormDialog: React.FC<DriverFormDialogProps> = ({
         />
         <TextField label="License (optional)" value={license} onChange={(e) => setLicense(e.target.value)} />
         {error && <Alert severity="error">{error}</Alert>}
+        {confirmRemove && (
+          <Alert severity="warning">
+            {finishedTripCount > 0
+              ? `This also deletes ${finishedTripCount} finished trip(s) and their GPS history.`
+              : 'The driver can no longer sign in to the app.'}
+          </Alert>
+        )}
         {!isNew && driver.status === 'on_trip' && (
           <Alert severity="info">
             Phone changes apply at the next sign-in. The driver is on a trip now.

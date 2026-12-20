@@ -374,14 +374,17 @@ export function TripsProvider({ children }: { children: ReactNode }) {
   };
 
   /**
-   * Remove a driver. Refused while the driver has trips: the database
-   * would delete those trips (and their GPS history) with the driver.
+   * Remove a driver. Refused only while the driver has a trip that is
+   * scheduled or in progress. Finished trips do not block it, but the
+   * database deletes them (and their GPS history) with the driver.
    */
   const removeDriver = async (driverId: string): Promise<DriverResult> => {
-    const driverTrips = trips.filter((t) => t.driverId === driverId);
-    if (driverTrips.length > 0) {
+    const openTrips = trips.filter(
+      (t) => t.driverId === driverId && (t.status === 'scheduled' || t.status === 'in_progress'),
+    );
+    if (openTrips.length > 0) {
       return {
-        error: `This driver has ${driverTrips.length} trip(s). Removing the driver would delete them. Reassign or delete the trips first.`,
+        error: `This driver has ${openTrips.length} scheduled or active trip(s). Complete, cancel or reassign them first.`,
       };
     }
     if (usingSupabase) {

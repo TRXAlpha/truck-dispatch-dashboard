@@ -261,6 +261,11 @@ export const DriversPage: React.FC = () => {
         onClose={() => setDriverForm({ open: false, driver: null })}
         onSave={(input) => (driverForm.driver ? updateDriver(driverForm.driver.id, input) : addDriver(input))}
         onRemove={(driver) => removeDriver(driver.id)}
+        finishedTripCount={
+          driverForm.driver
+            ? trips.filter((t) => t.driverId === driverForm.driver?.id && (t.status === 'completed' || t.status === 'cancelled')).length
+            : 0
+        }
         onSaved={(driver, isNew) => {
           setDriverForm({ open: false, driver: null });
           // Right after adding, show how to get the driver onto the app.
