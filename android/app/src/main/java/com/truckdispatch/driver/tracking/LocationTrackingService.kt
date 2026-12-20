@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -40,7 +42,10 @@ import java.util.TimeZone
  * Android shows a notification and keeps it alive in the background.
  * A ping goes out at most every 15 seconds, or sooner if the phone
  * moved at least 25 metres. Failed pings stay in a small on-phone
- * queue and are sent when the network comes back.
+ * queue and are sent after the next ping that gets through.
+ *
+ * GPS fixes win over network (cell / Wi-Fi) fixes: a network fix is
+ * used only when no GPS fix came in the last 30 seconds.
  */
 class LocationTrackingService : Service(), LocationListener {
 
@@ -49,6 +54,8 @@ class LocationTrackingService : Service(), LocationListener {
     private var lastSentAtMs = 0L
     private var lastLat = 0.0
     private var lastLng = 0.0
+    private var lastGpsFixAtMs = 0L
+    private val queueLock = Mutex()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,26 +63,38 @@ class LocationTrackingService : Service(), LocationListener {
         super.onCreate()
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         createChannel()
-        startForegroundWithType()
-        if (hasLocationPermission()) {
-            runCatching {
-                if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    locationManager.requestLocationUpdates(
-                        LocationManager.GPS_PROVIDER, 5_000L, 10f, this
-                    )
-                }
-                if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                    locationManager.requestLocationUpdates(
-                        LocationManager.NETWORK_PROVIDER, 10_000L, 15f, this
-                    )
-                }
-            }
+        // Android 14+ throws if a location service starts without the
+        // location permission, or from the background. Stop, do not crash.
+        val started = hasLocationPermission() && runCatching { startForegroundWithType() }.isSuccess
+        if (!started) {
+            SessionStore.setTrackingOn(this, false)
+            stopSelf()
+            return
+        }
+        // Register each provider on its own. A provider that is off now
+        // (for example GPS switched off) starts to send fixes once the
+        // driver switches it on. One failing provider must not block the other.
+        runCatching {
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER, 5_000L, 10f, this
+            )
+        }
+        runCatching {
+            locationManager.requestLocationUpdates(
+                LocationManager.NETWORK_PROVIDER, 10_000L, 15f, this
+            )
         }
         // Send queued pings from earlier (offline period) if any.
         scope.launch { flushQueue() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // intent == null: Android restarted the service after it killed the
+        // app. Keep going only if tracking was still on at that time.
+        if (intent == null && !SessionStore.isTrackingOn(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 
@@ -87,6 +106,11 @@ class LocationTrackingService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         val now = System.currentTimeMillis()
+        if (location.provider == LocationManager.GPS_PROVIDER) {
+            lastGpsFixAtMs = now
+        } else if (now - lastGpsFixAtMs < 30_000L) {
+            return // A fresh GPS fix is better than a network fix.
+        }
         val movedFar = distanceMeters(location.latitude, location.longitude, lastLat, lastLng) >= 25.0
         val waitedLong = now - lastSentAtMs >= 15_000L
         if (lastSentAtMs == 0L || waitedLong || movedFar) {
@@ -121,32 +145,28 @@ class LocationTrackingService : Service(), LocationListener {
                 recordedAt = utcNowIso(),
             )
             runCatching { SupabaseClient.insertPing(ping) }
+                .onSuccess { flushQueue() } // Network is back: send old pings.
                 .onFailure {
-                    SessionStore.enqueuePing(this@LocationTrackingService, ping)
+                    queueLock.withLock {
+                        SessionStore.enqueuePing(this@LocationTrackingService, ping)
+                    }
                 }
         }
     }
 
-    private suspend fun flushQueue() {
+    /** Sends queued pings, oldest first. Stops at the first failure. */
+    private suspend fun flushQueue() = queueLock.withLock {
         val queue = SessionStore.loadQueue(this)
-        if (queue.isEmpty()) return
-        val remaining = mutableListOf<LocationPingBody>()
+        if (queue.isEmpty()) return@withLock
+        var sent = 0
         for (ping in queue) {
-            runCatching { SupabaseClient.insertPing(ping) }
-                .onFailure { remaining.add(ping) }
+            if (runCatching { SupabaseClient.insertPing(ping) }.isFailure) break
+            sent++
         }
-        SessionStore.saveQueue(this, remaining)
+        SessionStore.saveQueue(this, queue.drop(sent))
     }
 
-    private fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        return fine || coarse
-    }
+    private fun hasLocationPermission(): Boolean = hasPermission(this)
 
     private fun startForegroundWithType() {
         val notification = buildNotification()
@@ -189,7 +209,7 @@ class LocationTrackingService : Service(), LocationListener {
     }
 
     private fun distanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Float {
-        if (lat1 == 0.0 && lng1 == 0.0) return Float.MAX_VALUE
+        if (lat2 == 0.0 && lng2 == 0.0) return Float.MAX_VALUE // No earlier ping.
         val results = FloatArray(1)
         Location.distanceBetween(lat1, lng1, lat2, lng2, results)
         return results[0]
@@ -205,13 +225,32 @@ class LocationTrackingService : Service(), LocationListener {
         private const val CHANNEL_ID = "trip_tracking"
         private const val NOTIFICATION_ID = 1001
 
-        fun start(context: Context) {
-            ContextCompat.startForegroundService(
-                context, Intent(context, LocationTrackingService::class.java)
-            )
+        /** True if the phone allows precise or approximate location. */
+        fun hasPermission(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.ACCESS_COARSE_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+
+        /**
+         * Starts tracking. Returns false (and starts nothing) when location
+         * permission is off: a location service without it crashes on
+         * Android 14+.
+         */
+        fun start(context: Context): Boolean {
+            if (!hasPermission(context)) return false
+            SessionStore.setTrackingOn(context, true)
+            return runCatching {
+                ContextCompat.startForegroundService(
+                    context, Intent(context, LocationTrackingService::class.java)
+                )
+            }.isSuccess
         }
 
         fun stop(context: Context) {
+            SessionStore.setTrackingOn(context, false)
             context.stopService(Intent(context, LocationTrackingService::class.java))
         }
     }
