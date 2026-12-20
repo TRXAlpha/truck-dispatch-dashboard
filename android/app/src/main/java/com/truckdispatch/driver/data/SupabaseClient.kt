@@ -166,6 +166,7 @@ object SessionStore {
     private const val KEY_SESSION = "session"
     private const val KEY_QUEUE = "ping_queue"
     private const val KEY_TRACKING_TRIP = "tracking_trip_id"
+    private const val KEY_TRACKING_ON = "tracking_on"
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
@@ -199,6 +200,16 @@ object SessionStore {
     fun trackingTrip(context: Context): String? =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_TRACKING_TRIP, null)
+
+    /** True while the driver wants location sent (trip or manual). */
+    fun setTrackingOn(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_TRACKING_ON, on).apply()
+    }
+
+    fun isTrackingOn(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_TRACKING_ON, false)
 
     /** Pings saved while offline, so they can be sent later. */
     fun enqueuePing(context: Context, ping: LocationPingBody) {

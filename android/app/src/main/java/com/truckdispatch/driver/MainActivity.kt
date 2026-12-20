@@ -403,6 +403,7 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
     var trips by remember { mutableStateOf<List<TripRow>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     fun reload(showSpinner: Boolean = true) {
         if (showSpinner) loading = true
@@ -440,6 +441,24 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
                     fontSize = 14.sp,
                 )
                 TextButton(onClick = { reload() }) { Text("Refresh trips") }
+            }
+        }
+        notice?.let { text ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (text.contains("OFF")) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(modifier = Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { notice = null }) { Text("OK") }
+                    }
+                }
             }
         }
         if (!loading && error == null && trips.isNotEmpty()) {
@@ -515,11 +534,13 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
                                             DriverStatusBody("on_trip", trip.id),
                                         )
                                         SessionStore.setTrackingTrip(context, trip.id)
-                                        val granted = ContextCompat.checkSelfPermission(
-                                            context, Manifest.permission.ACCESS_FINE_LOCATION
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        if (granted) LocationTrackingService.start(context)
-                                        openInWaze(context, trip)
+                                        // Waze does not open by itself. The driver taps
+                                        // "Open in Waze" when they want directions.
+                                        notice = if (LocationTrackingService.start(context)) {
+                                            "Trip started. Your location is being sent."
+                                        } else {
+                                            "Trip started, but location is OFF. Open the Tracking tab and allow location."
+                                        }
                                     }
                                     "waze" -> openInWaze(context, trip)
                                     "complete" -> {
@@ -704,7 +725,7 @@ private fun TripCard(trip: TripRow, onAction: (String) -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Saves the trip, starts location tracking, then opens Waze with this destination.",
+                        "Saves the trip and starts location tracking. Tap Open in Waze when you want directions.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -765,14 +786,13 @@ private fun TripCard(trip: TripRow, onAction: (String) -> Unit) {
 @Composable
 private fun TrackingScreen(session: Session, padding: PaddingValues) {
     val context = LocalContext.current
-    var hasPermission by remember {
+    var hasPermission by remember { mutableStateOf(LocationTrackingService.hasPermission(context)) }
+    var trackingTrip by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
+            SessionStore.trackingTrip(context)
+                ?: if (SessionStore.isTrackingOn(context)) "manual" else null
         )
     }
-    var trackingTrip by remember { mutableStateOf(SessionStore.trackingTrip(context)) }
     var lastFix by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -895,9 +915,12 @@ private fun TrackingScreen(session: Session, padding: PaddingValues) {
                         Button(
                             onClick = {
                                 SessionStore.setTrackingTrip(context, null)
-                                trackingTrip = "manual"
-                                LocationTrackingService.start(context)
-                                message = "Tracking on. Your location will be sent while the app runs."
+                                if (LocationTrackingService.start(context)) {
+                                    trackingTrip = "manual"
+                                    message = "Tracking on. Your location will be sent while the app runs."
+                                } else {
+                                    message = "Location permission is off. Allow it first."
+                                }
                             },
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
