@@ -5,7 +5,11 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
  * When env vars are missing or still placeholders, the app stays on mock/localStorage.
  */
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
-const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
+const anonKey = (
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+  (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+  ''
+).trim();
 
 const COMPANY_CODE_KEY = 'truck_dispatch_company_code';
 
@@ -28,6 +32,7 @@ const looksConfigured =
   Boolean(anonKey) &&
   !url.includes('your_supabase') &&
   anonKey !== 'your_supabase_anon_key' &&
+  anonKey !== 'your_supabase_publishable_key' &&
   anonKey !== 'REPLACE_WITH_LOCAL_ANON_KEY';
 
 export const isSupabaseConfigured = (): boolean => looksConfigured;
