@@ -348,11 +348,11 @@ private fun LoginScreen(onLoggedIn: () -> Unit) {
                                 }
                                 SessionStore.saveSession(
                                     context,
-                                    Session(company.id, company.name, driver.id, driver.name, driver.phone),
+                                    Session(company.id, company.name, driver.id, driver.name, driver.phone, company.securityCode),
                                 )
                                 onLoggedIn()
                             } catch (e: Exception) {
-                                error = "Cannot reach the server. Check the server is on and the phone is on the same network."
+                                error = "Cannot reach the database. Check the phone has internet."
                             } finally {
                                 busy = false
                             }
@@ -409,7 +409,18 @@ private fun TripsScreen(session: Session, padding: PaddingValues) {
         if (showSpinner) loading = true
         scope.launch {
             runCatching { SupabaseClient.tripsForDriver(session.driverId) }
-                .onSuccess { trips = it; error = null }
+                .onSuccess { loaded ->
+                    trips = loaded
+                    error = null
+                    // A trip can already be in progress: started on another
+                    // phone, or by the dispatcher. Attach pings to it and make
+                    // sure tracking runs, so the dashboard links the position.
+                    val active = loaded.firstOrNull { it.status == "in_progress" }
+                    if (active != null && SessionStore.trackingTrip(context) != active.id) {
+                        SessionStore.setTrackingTrip(context, active.id)
+                        if (!SessionStore.isTrackingOn(context)) LocationTrackingService.start(context)
+                    }
+                }
                 .onFailure { error = "Cannot load trips. Check the network, then try again." }
             loading = false
         }

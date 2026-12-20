@@ -1,6 +1,5 @@
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseConfigured, setCompanyCode } from './supabase';
 import { mapCompany, mapDriver, mapTrip, tripToRow, ensureUuid } from './supabaseMappers';
-import { withPlaceNames } from './placeName';
 import type { DbCompany, DbDriver, DbLatestLocation, DbTrip } from './supabaseTypes';
 import type { Company, Driver, Trip } from '../types';
 
@@ -13,6 +12,7 @@ function client() {
 
 /** Look up a company by security code (dispatcher login). */
 export async function findCompanyByCode(code: string): Promise<Company | null> {
+  setCompanyCode(code);
   const { data, error } = await client()
     .from('companies')
     .select('id,name,security_code,created_at')
@@ -21,6 +21,19 @@ export async function findCompanyByCode(code: string): Promise<Company | null> {
     .maybeSingle();
   if (error) throw error;
   return data ? mapCompany(data as DbCompany) : null;
+}
+
+/** Create a company. The new security code is what drivers type in the Android app. */
+export async function insertCompany(name: string, code: string): Promise<Company> {
+  const securityCode = code.trim().toUpperCase();
+  setCompanyCode(securityCode);
+  const { data, error } = await client()
+    .from('companies')
+    .insert({ name: name.trim(), security_code: securityCode })
+    .select('id,name,security_code,created_at')
+    .single();
+  if (error) throw error;
+  return mapCompany(data as DbCompany);
 }
 
 export async function findCompanyById(id: string): Promise<Company | null> {
@@ -49,8 +62,8 @@ export async function fetchDrivers(companyId: string): Promise<Driver[]> {
     pingByDriver.set(ping.driver_id, ping);
   }
 
-  const mapped = ((drivers ?? []) as DbDriver[]).map((row) => mapDriver(row, pingByDriver.get(row.id)));
-  return withPlaceNames(mapped);
+  // Place names are filled in later (useTrips) so the map never waits on them.
+  return ((drivers ?? []) as DbDriver[]).map((row) => mapDriver(row, pingByDriver.get(row.id)));
 }
 
 export async function fetchTrips(companyId: string): Promise<Trip[]> {
@@ -123,6 +136,32 @@ export async function insertDriver(input: {
     .single();
   if (error) throw error;
   return mapDriver(data as DbDriver);
+}
+
+/** Change a driver's name, phone or license. */
+export async function updateDriverRow(
+  driverId: string,
+  input: { name: string; phone: string; licenseNumber?: string },
+): Promise<Driver> {
+  const { data, error } = await client()
+    .from('drivers')
+    .update({
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      license_number: input.licenseNumber?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', driverId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapDriver(data as DbDriver);
+}
+
+/** Delete a driver. The database also deletes the driver's trips and pings. */
+export async function deleteDriverRow(driverId: string): Promise<void> {
+  const { error } = await client().from('drivers').delete().eq('id', driverId);
+  if (error) throw error;
 }
 
 /** Keep driver.status / current_trip_id in sync when the dispatcher changes a trip. */

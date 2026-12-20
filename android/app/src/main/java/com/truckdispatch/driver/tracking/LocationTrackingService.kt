@@ -40,8 +40,9 @@ import java.util.TimeZone
  * Uses the built-in Android location API (no Google services needed,
  * so it works on cheap old phones). Runs as a foreground service:
  * Android shows a notification and keeps it alive in the background.
- * A ping goes out at most every 15 seconds, or sooner if the phone
- * moved at least 25 metres. Failed pings stay in a small on-phone
+ * GPS gives a fix every 2 seconds. A ping goes out when the phone moved
+ * at least 10 metres since the last ping, or 10 seconds passed, but never
+ * more often than every 2 seconds. Failed pings stay in a small on-phone
  * queue and are sent after the next ping that gets through.
  *
  * GPS fixes win over network (cell / Wi-Fi) fixes: a network fix is
@@ -76,12 +77,13 @@ class LocationTrackingService : Service(), LocationListener {
         // driver switches it on. One failing provider must not block the other.
         runCatching {
             locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER, 5_000L, 10f, this
+                LocationManager.GPS_PROVIDER, MIN_PING_MS, 0f, this
             )
         }
         runCatching {
             locationManager.requestLocationUpdates(
-                LocationManager.NETWORK_PROVIDER, 10_000L, 15f, this
+                // 0 m: a parked phone indoors (no GPS fix) must still report.
+                LocationManager.NETWORK_PROVIDER, 10_000L, 0f, this
             )
         }
         // Send queued pings from earlier (offline period) if any.
@@ -111,8 +113,9 @@ class LocationTrackingService : Service(), LocationListener {
         } else if (now - lastGpsFixAtMs < 30_000L) {
             return // A fresh GPS fix is better than a network fix.
         }
-        val movedFar = distanceMeters(location.latitude, location.longitude, lastLat, lastLng) >= 25.0
-        val waitedLong = now - lastSentAtMs >= 15_000L
+        if (now - lastSentAtMs < MIN_PING_MS) return
+        val movedFar = distanceMeters(location.latitude, location.longitude, lastLat, lastLng) >= 10.0
+        val waitedLong = now - lastSentAtMs >= 10_000L
         if (lastSentAtMs == 0L || waitedLong || movedFar) {
             lastSentAtMs = now
             lastLat = location.latitude
@@ -222,6 +225,7 @@ class LocationTrackingService : Service(), LocationListener {
     }
 
     companion object {
+        private const val MIN_PING_MS = 2_000L
         private const val CHANNEL_ID = "trip_tracking"
         private const val NOTIFICATION_ID = 1001
 

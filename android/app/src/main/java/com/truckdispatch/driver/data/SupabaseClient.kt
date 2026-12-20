@@ -43,14 +43,23 @@ object SupabaseClient {
     private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY
 
+    /**
+     * The company security code. The database rules show a company's rows
+     * only when the request sends its code in the x-company-code header.
+     */
+    @Volatile
+    var companyCode: String = ""
+
     fun isConfigured(): Boolean =
         anonKey.isNotBlank() && anonKey != "REPLACE_WITH_LOCAL_ANON_KEY" && baseUrl.isNotBlank()
 
     /** Find a company by its security code. Returns null if not found. */
     suspend fun findCompanyByCode(code: String): CompanyRow? {
+        companyCode = code
         val rows: List<CompanyRow> = http.get("$baseUrl/rest/v1/companies") {
             header("apikey", anonKey)
             header("Authorization", "Bearer $anonKey")
+            header("x-company-code", companyCode)
             url {
                 parameters.append("select", "id,name,security_code")
                 parameters.append("security_code", "eq.$code")
@@ -68,6 +77,7 @@ object SupabaseClient {
         val rows: List<DriverRow> = http.get("$baseUrl/rest/v1/drivers") {
             header("apikey", anonKey)
             header("Authorization", "Bearer $anonKey")
+            header("x-company-code", companyCode)
             url {
                 parameters.append("select", "id,company_id,name,phone,status,current_trip_id")
                 parameters.append("company_id", "eq.$companyId")
@@ -81,6 +91,7 @@ object SupabaseClient {
         val rows: List<TripRow> = http.get("$baseUrl/rest/v1/trips") {
             header("apikey", anonKey)
             header("Authorization", "Bearer $anonKey")
+            header("x-company-code", companyCode)
             url {
                 parameters.append("select", "*")
                 parameters.append("driver_id", "eq.$driverId")
@@ -97,6 +108,7 @@ object SupabaseClient {
         val response = http.post("$baseUrl/rest/v1/location_pings") {
             header("apikey", anonKey)
             header("Authorization", "Bearer $anonKey")
+            header("x-company-code", companyCode)
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -111,6 +123,7 @@ object SupabaseClient {
         val response = http.patch("$baseUrl/rest/v1/trips") {
             header("apikey", anonKey)
             header("Authorization", "Bearer $anonKey")
+            header("x-company-code", companyCode)
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
             url { parameters.append("id", "eq.$tripId") }
@@ -134,6 +147,7 @@ object SupabaseClient {
         val response = http.patch("$baseUrl/rest/v1/drivers") {
             header("apikey", anonKey)
             header("Authorization", "Bearer $anonKey")
+            header("x-company-code", companyCode)
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
             url { parameters.append("id", "eq.$driverId") }
@@ -180,7 +194,13 @@ object SessionStore {
     fun loadSession(context: Context): Session? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_SESSION, null) ?: return null
-        return runCatching { json.decodeFromString<Session>(raw) }.getOrNull()
+        val session = runCatching { json.decodeFromString<Session>(raw) }.getOrNull()
+            ?: return null
+        // Sessions from v1.0 have no company code. The database hides all
+        // rows without it, so the driver must sign in again.
+        if (session.companyCode.isBlank()) return null
+        SupabaseClient.companyCode = session.companyCode
+        return session
     }
 
     fun clearSession(context: Context) {

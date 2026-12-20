@@ -13,7 +13,7 @@ const server = http.createServer(async (req, res) => {
   const requestedHeaders = req.headers['access-control-request-headers'];
   const allowHeaders =
     requestedHeaders ||
-    'authorization, apikey, content-type, prefer, accept, accept-profile, content-profile, x-client-info, x-retry-count, range';
+    'authorization, apikey, content-type, prefer, accept, accept-profile, content-profile, x-client-info, x-company-code, x-retry-count, range';
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
