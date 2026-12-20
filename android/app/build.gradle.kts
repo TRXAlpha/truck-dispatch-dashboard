@@ -20,8 +20,8 @@ android {
         // so it runs on old 32-bit ARM phones as well as arm64 phones.
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
