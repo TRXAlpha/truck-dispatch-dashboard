@@ -80,4 +80,5 @@ data class Session(
     val driverId: String,
     val driverName: String,
     val phone: String,
+    val securityCode: String = "",
 )

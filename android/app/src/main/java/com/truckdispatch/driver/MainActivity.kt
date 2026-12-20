@@ -348,11 +348,18 @@ private fun LoginScreen(onLoggedIn: () -> Unit) {
                                 }
                                 SessionStore.saveSession(
                                     context,
-                                    Session(company.id, company.name, driver.id, driver.name, driver.phone),
+                                    Session(
+                                        company.id,
+                                        company.name,
+                                        driver.id,
+                                        driver.name,
+                                        driver.phone,
+                                        company.securityCode,
+                                    ),
                                 )
                                 onLoggedIn()
                             } catch (e: Exception) {
-                                error = "Cannot reach the server. Check the server is on and the phone is on the same network."
+                                error = "Cannot reach the database. The phone needs internet, and this app must be built with the hosted Supabase URL."
                             } finally {
                                 busy = false
                             }

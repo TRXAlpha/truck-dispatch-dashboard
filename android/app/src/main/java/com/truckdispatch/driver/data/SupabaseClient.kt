@@ -43,14 +43,32 @@ object SupabaseClient {
     private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY
 
+    @Volatile
+    private var companyCode: String = ""
+
     fun isConfigured(): Boolean =
         anonKey.isNotBlank() && anonKey != "REPLACE_WITH_LOCAL_ANON_KEY" && baseUrl.isNotBlank()
 
+    /** Remember the company code so later trip and GPS calls stay inside that company. */
+    fun useCompanyCode(code: String) {
+        companyCode = code.trim().uppercase()
+    }
+
+    fun clearCompanyCode() {
+        companyCode = ""
+    }
+
+    private fun io.ktor.client.request.HttpRequestBuilder.authHeaders() {
+        header("apikey", anonKey)
+        header("Authorization", "Bearer $anonKey")
+        if (companyCode.isNotBlank()) header("x-company-code", companyCode)
+    }
+
     /** Find a company by its security code. Returns null if not found. */
     suspend fun findCompanyByCode(code: String): CompanyRow? {
+        useCompanyCode(code)
         val rows: List<CompanyRow> = http.get("$baseUrl/rest/v1/companies") {
-            header("apikey", anonKey)
-            header("Authorization", "Bearer $anonKey")
+            authHeaders()
             url {
                 parameters.append("select", "id,name,security_code")
                 parameters.append("security_code", "eq.$code")
@@ -66,8 +84,7 @@ object SupabaseClient {
      */
     suspend fun findDriver(companyId: String, phone: String): DriverRow? {
         val rows: List<DriverRow> = http.get("$baseUrl/rest/v1/drivers") {
-            header("apikey", anonKey)
-            header("Authorization", "Bearer $anonKey")
+            authHeaders()
             url {
                 parameters.append("select", "id,company_id,name,phone,status,current_trip_id")
                 parameters.append("company_id", "eq.$companyId")
@@ -79,8 +96,7 @@ object SupabaseClient {
     /** All trips for this driver, newest first. */
     suspend fun tripsForDriver(driverId: String): List<TripRow> {
         val rows: List<TripRow> = http.get("$baseUrl/rest/v1/trips") {
-            header("apikey", anonKey)
-            header("Authorization", "Bearer $anonKey")
+            authHeaders()
             url {
                 parameters.append("select", "*")
                 parameters.append("driver_id", "eq.$driverId")
@@ -95,8 +111,7 @@ object SupabaseClient {
         val tripId = ping.tripId?.takeIf { UUID_RE.matches(it) }
         val body = ping.copy(tripId = tripId)
         val response = http.post("$baseUrl/rest/v1/location_pings") {
-            header("apikey", anonKey)
-            header("Authorization", "Bearer $anonKey")
+            authHeaders()
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -109,8 +124,7 @@ object SupabaseClient {
     /** Change a trip status (scheduled, in_progress, completed, cancelled). */
     suspend fun updateTripStatus(tripId: String, body: TripStatusBody) {
         val response = http.patch("$baseUrl/rest/v1/trips") {
-            header("apikey", anonKey)
-            header("Authorization", "Bearer $anonKey")
+            authHeaders()
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
             url { parameters.append("id", "eq.$tripId") }
@@ -132,8 +146,7 @@ object SupabaseClient {
             else put("current_trip_id", body.currentTripId)
         }
         val response = http.patch("$baseUrl/rest/v1/drivers") {
-            header("apikey", anonKey)
-            header("Authorization", "Bearer $anonKey")
+            authHeaders()
             header("Prefer", "return=minimal")
             contentType(ContentType.Application.Json)
             url { parameters.append("id", "eq.$driverId") }
@@ -179,10 +192,15 @@ object SessionStore {
     fun loadSession(context: Context): Session? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_SESSION, null) ?: return null
-        return runCatching { json.decodeFromString<Session>(raw) }.getOrNull()
+        val session = runCatching { json.decodeFromString<Session>(raw) }.getOrNull()
+        if (session != null && session.securityCode.isNotBlank()) {
+            SupabaseClient.useCompanyCode(session.securityCode)
+        }
+        return session
     }
 
     fun clearSession(context: Context) {
+        SupabaseClient.clearCompanyCode()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_SESSION)

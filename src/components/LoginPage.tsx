@@ -8,10 +8,12 @@ import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 
 export const LoginPage: React.FC = () => {
-  const { login, isLoading: authLoading, usingSupabase } = useAuth();
+  const { login, createCompany, isLoading: authLoading, usingSupabase } = useAuth();
   const navigate = useNavigate();
+  const [mode, setMode] = useState<'signin' | 'create'>('signin');
   const [code, setCode] = useState('');
   const [phone, setPhone] = useState('');
+  const [companyName, setCompanyName] = useState('');
   const [showCode, setShowCode] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -20,16 +22,22 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setError('');
     setIsSubmitting(true);
-    
+
     try {
-      const success = await login(code.trim().toUpperCase());
-      if (!success) {
-        setError('Invalid security code. Please check with your administrator.');
+      if (mode === 'create') {
+        const failure = await createCompany(companyName, code);
+        if (failure) setError(failure);
+        else navigate('/', { replace: true });
       } else {
-        navigate('/', { replace: true });
+        const success = await login(code.trim().toUpperCase());
+        if (!success) {
+          setError('Invalid security code. Please check with your administrator.');
+        } else {
+          navigate('/', { replace: true });
+        }
       }
     } catch {
-      setError('Cannot reach the database. Check that the local API is running.');
+      setError('Cannot reach the database. Check the Supabase URL and that the project is running.');
     }
     setIsSubmitting(false);
   };
@@ -62,13 +70,29 @@ export const LoginPage: React.FC = () => {
               Dispatcher Dashboard
             </Typography>
             <Typography variant="body1" color="text.secondary" sx={{ mt: 1 }}>
-              Enter your company security code to access the fleet dashboard
+              {mode === 'create'
+                ? 'Create a company. Drivers sign in on the phone with this security code.'
+                : 'Enter your company security code to access the fleet dashboard'}
             </Typography>
           </Box>
 
           <form onSubmit={handleSubmit}>
             {error && (
               <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>{error}</Alert>
+            )}
+
+            {mode === 'create' && (
+              <TextField
+                fullWidth
+                label="Company name"
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                placeholder="e.g., Braila Freight"
+                autoFocus
+                size="small"
+                margin="normal"
+                disabled={isSubmitting}
+              />
             )}
 
             <TextField
@@ -79,25 +103,28 @@ export const LoginPage: React.FC = () => {
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="e.g., APEX-2024"
               autoComplete="off"
-              autoFocus
+              autoFocus={mode === 'signin'}
               size="small"
               margin="normal"
               sx={{ '& .MuiOutlinedInput-root': { fontSize: '1.1rem', letterSpacing: '0.05em' } }}
               disabled={isSubmitting}
+              helperText={mode === 'create' ? 'Drivers type this code in the Android app.' : undefined}
             />
 
-            <TextField
-              fullWidth
-              label="Phone Number"
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+1 555-123-4567"
-              size="small"
-              margin="normal"
-              sx={{ '& .MuiOutlinedInput-root': { fontSize: '1.1rem', letterSpacing: '0.05em', textAlign: 'left' } }}
-              disabled={isSubmitting}
-            />
+            {mode === 'signin' && (
+              <TextField
+                fullWidth
+                label="Phone Number"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+1 555-123-4567"
+                size="small"
+                margin="normal"
+                sx={{ '& .MuiOutlinedInput-root': { fontSize: '1.1rem', letterSpacing: '0.05em', textAlign: 'left' } }}
+                disabled={isSubmitting}
+              />
+            )}
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
               <IconButton
@@ -113,18 +140,28 @@ export const LoginPage: React.FC = () => {
               fullWidth
               size="large"
               variant="contained"
-              disabled={isSubmitting || authLoading || code.length < 4}
+              disabled={isSubmitting || authLoading || code.length < 4 || (mode === 'create' && companyName.trim().length < 2)}
               sx={{ mt: 3, py: 1.5, fontSize: '1rem' }}
             >
-              {isSubmitting ? <CircularProgress size={24} color="inherit" /> : 'Access Dashboard'}
+              {isSubmitting ? <CircularProgress size={24} color="inherit" /> : mode === 'create' ? 'Create company' : 'Access Dashboard'}
+            </Button>
+            <Button
+              fullWidth
+              sx={{ mt: 1 }}
+              onClick={() => {
+                setMode(mode === 'create' ? 'signin' : 'create');
+                setError('');
+              }}
+            >
+              {mode === 'create' ? 'Already have a company? Sign in' : 'Create a new company'}
             </Button>
           </form>
 
           <Box sx={{ mt: 4, p: 2, borderRadius: 2, backgroundColor: 'action.hover' }}>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
               {usingSupabase
-                ? 'Prototype login (Supabase company.security_code):'
-                : 'Demo codes (mock mode — set VITE_SUPABASE_* to use the database):'}
+                ? 'Existing demo company:'
+                : 'Demo codes (mock mode — set VITE_SUPABASE_* to the hosted Supabase project so the phone can connect from any network):'}
             </Typography>
             <Typography variant="caption" color="text.primary" sx={{ display: 'block' }}>
               {usingSupabase
