@@ -1,4 +1,24 @@
-# Android app + local database — run guide
+# Android app + database — run guide
+
+## Hosted Supabase (phone on any network)
+
+The phone and the dispatcher computer do not need the same Wi-Fi. Both talk to a Supabase project on the internet.
+
+1. Create a free project at https://supabase.com/dashboard. Prefer an EU region.
+2. Open the SQL editor and run `supabase/migrations/20261215000000_truck_dispatch.sql`, then `supabase/migrations/20261220120000_company_code_access.sql`.
+3. Copy Project URL and the public key from Connect, or from Settings → API Keys. The anon key starts with `eyJ`. The publishable key starts with `sb_publishable_`. Either one works.
+4. Put those two values in `.env` as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, then start the dashboard. `VITE_SUPABASE_PUBLISHABLE_KEY` is accepted as the same key.
+5. Build the driver app with the same URL and key:
+
+```bash
+cd android
+./gradlew assembleDebug -PSUPABASE_URL=https://YOUR-PROJECT.supabase.co -PSUPABASE_ANON_KEY=YOUR-ANON-KEY
+```
+
+6. On the dashboard login, choose Create a new company. Add a driver with the phone number. Assign a trip.
+7. On the phone, sign in with that company code and the driver phone. Start the trip and turn tracking on.
+
+The anon key is the public client key. Do not put the service role key or the database password in the app or in git.
 
 ## What is here
 - `android/` — driver app. Material 3 (Compose). Runs on Android 9 and up (SDK 28).
@@ -6,6 +26,8 @@
 - Web dashboard and Android app share this database when env / build flags are set.
 
 ## Start the local database
+
+Local mode only works when the phone can reach this computer, on the same network or through a tunnel. Use hosted Supabase when the driver is on mobile data.
 
 ### Option A — Supabase CLI (needs Docker)
 1. Start Docker.

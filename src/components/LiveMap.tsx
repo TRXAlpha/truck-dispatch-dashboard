@@ -7,7 +7,7 @@ import { Driver, Trip, Location as LocationType, MapMarker, DriverStatus } from 
 import { STATUS_COLORS, STATUS_LABELS } from '../data/mockData';
 import 'leaflet/dist/leaflet.css';
 
-const DEFAULT_CENTER: [number, number] = [40.7589, -73.9851];
+const DEFAULT_CENTER: [number, number] = [45.2692, 27.9800];
 const DEFAULT_ZOOM = 11;
 
 export type MapViewCommandType = 'center' | 'refresh' | 'zoomIn' | 'zoomOut';

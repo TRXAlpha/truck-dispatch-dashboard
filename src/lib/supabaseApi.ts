@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from './supabase';
+import { supabase, isSupabaseConfigured, setCompanyCode } from './supabase';
 import { mapCompany, mapDriver, mapTrip, tripToRow, ensureUuid } from './supabaseMappers';
 import type { DbCompany, DbDriver, DbLatestLocation, DbTrip } from './supabaseTypes';
 import type { Company, Driver, Trip } from '../types';
@@ -12,6 +12,7 @@ function client() {
 
 /** Look up a company by security code (dispatcher login). */
 export async function findCompanyByCode(code: string): Promise<Company | null> {
+  setCompanyCode(code);
   const { data, error } = await client()
     .from('companies')
     .select('id,name,security_code,created_at')
@@ -20,6 +21,19 @@ export async function findCompanyByCode(code: string): Promise<Company | null> {
     .maybeSingle();
   if (error) throw error;
   return data ? mapCompany(data as DbCompany) : null;
+}
+
+/** Create a company. The new security code is what drivers type in the Android app. */
+export async function insertCompany(name: string, code: string): Promise<Company> {
+  const securityCode = code.trim().toUpperCase();
+  setCompanyCode(securityCode);
+  const { data, error } = await client()
+    .from('companies')
+    .insert({ name: name.trim(), security_code: securityCode })
+    .select('id,name,security_code,created_at')
+    .single();
+  if (error) throw error;
+  return mapCompany(data as DbCompany);
 }
 
 export async function findCompanyById(id: string): Promise<Company | null> {

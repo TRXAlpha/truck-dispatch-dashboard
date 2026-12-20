@@ -6,6 +6,7 @@ import {
 } from '@mui/material';
 import { Driver, Trip, Location, PayoutType } from '../types';
 import { roadDistanceKm, straightLineKm } from '../lib/roadDistance';
+import { geocodeAddress } from '../lib/placeName';
 
 interface LocationOption {
   value: string;
@@ -14,6 +15,10 @@ interface LocationOption {
 }
 
 const locationOptions: LocationOption[] = [
+  { value: 'brailaWarehouse', label: 'Braila Warehouse, Braila, Romania', location: { latitude: 45.2692, longitude: 27.9800, address: 'Braila Warehouse, Braila, Romania', timestamp: new Date().toISOString() } },
+  { value: 'baldovinesti', label: 'Baldovinesti, Braila, Romania', location: { latitude: 45.3177, longitude: 27.9391, address: 'Baldovinesti, Braila, Romania', timestamp: new Date().toISOString() } },
+  { value: 'galatiDepot', label: 'Galati Depot, Galati, Romania', location: { latitude: 45.4440, longitude: 28.0084, address: 'Galati Depot, Galati, Romania', timestamp: new Date().toISOString() } },
+  { value: 'tulceaDepot', label: 'Tulcea Depot, Tulcea, Romania', location: { latitude: 45.1792, longitude: 28.8000, address: 'Tulcea Depot, Tulcea, Romania', timestamp: new Date().toISOString() } },
   { value: 'warehouseNYC', label: 'Apex Warehouse, Chelsea, Manhattan, NY', location: { latitude: 40.7505, longitude: -73.9934, address: 'Apex Warehouse, Chelsea, Manhattan, NY', timestamp: new Date().toISOString() } },
   { value: 'warehouseNJ', label: 'Apex Warehouse, Jersey City, NJ', location: { latitude: 40.7357, longitude: -74.1724, address: 'Apex Warehouse, Jersey City, NJ', timestamp: new Date().toISOString() } },
   { value: 'warehouseLI', label: 'Apex Warehouse, Huntington, Long Island, NY', location: { latitude: 40.7891, longitude: -73.1350, address: 'Apex Warehouse, Huntington, Long Island, NY', timestamp: new Date().toISOString() } },
@@ -51,8 +56,8 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
     notes: string;
   }>({
     driverId: '',
-    startLocationKey: 'warehouseNYC',
-    endLocationKey: 'clientA',
+    startLocationKey: 'brailaWarehouse',
+    endLocationKey: 'galatiDepot',
     customStartAddress: '',
     customEndAddress: '',
     payoutType: 'per_km',
@@ -65,11 +70,13 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [calculatedDistance, setCalculatedDistance] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     if (editingTrip) {
-      const startKey = locationOptions.find(o => o.location.address === editingTrip.startLocation.address)?.value || 'warehouseNYC';
-      const endKey = locationOptions.find(o => o.location.address === editingTrip.endLocation.address)?.value || 'clientA';
+      const startKey = locationOptions.find(o => o.location.address === editingTrip.startLocation.address)?.value || 'brailaWarehouse';
+      const endKey = locationOptions.find(o => o.location.address === editingTrip.endLocation.address)?.value || 'galatiDepot';
       
       setFormData({
         driverId: editingTrip.driverId,
@@ -134,22 +141,35 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = () => {
-    if (!validate()) return;
+  const resolveStop = async (customAddress: string, key: string): Promise<Location | null> => {
+    const preset = locationOptions.find(o => o.value === key);
+    const typed = customAddress.trim();
+    if (!typed || (preset && typed === preset.label)) return preset?.location || null;
+    const found = await geocodeAddress(typed);
+    if (!found) return null;
+    return { ...found, timestamp: new Date().toISOString() };
+  };
 
-    const startLoc = formData.customStartAddress
-      ? { latitude: 0, longitude: 0, address: formData.customStartAddress, timestamp: new Date().toISOString() }
-      : locationOptions.find(o => o.value === formData.startLocationKey)?.location || locationOptions[0].location;
-    const endLoc = formData.customEndAddress
-      ? { latitude: 0, longitude: 0, address: formData.customEndAddress, timestamp: new Date().toISOString() }
-      : locationOptions.find(o => o.value === formData.endLocationKey)?.location || locationOptions[0].location;
+  const handleSubmit = async () => {
+    if (!validate()) return;
+    setSaving(true);
+    setFormError('');
+
+    const startLoc = await resolveStop(formData.customStartAddress, formData.startLocationKey);
+    const endLoc = await resolveStop(formData.customEndAddress, formData.endLocationKey);
+    if (!startLoc || !endLoc) {
+      setSaving(false);
+      setFormError('Could not find one of those addresses. Pick a listed stop or type a fuller address.');
+      return;
+    }
+    const distanceKm = await roadDistanceKm(startLoc, endLoc);
 
     const tripData: Omit<Trip, 'id' | 'companyId' | 'createdAt' | 'updatedAt'> = {
       driverId: formData.driverId,
       status: 'scheduled',
       startLocation: startLoc,
       endLocation: endLoc,
-      distanceKm: calculatedDistance,
+      distanceKm,
       payoutType: formData.payoutType,
       payoutPerKm: formData.payoutType === 'per_km' ? formData.payoutPerKm : undefined,
       contractAmount: formData.payoutType === 'contract' ? formData.contractAmount : undefined,
@@ -160,6 +180,7 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
     };
 
     onSubmit(tripData);
+    setSaving(false);
     onClose();
   };
 
@@ -191,6 +212,7 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
 
       <DialogContent dividers sx={{ p: 0 }}>
         <Box sx={{ p: 3 }}>
+          {formError && <Alert severity="error" sx={{ mb: 2, borderRadius: 1 }}>{formError}</Alert>}
           <Alert severity="info" sx={{ mb: 3, borderRadius: 1 }}>
             <strong>Estimated Payout:</strong> ${estimatedPayout.toFixed(2)} ({formData.payoutType === 'per_km' ? `${calculatedDistance.toFixed(1)} km × $${formData.payoutPerKm}/km` : `Contract: $${formData.contractAmount}`})
           </Alert>
@@ -235,7 +257,7 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
                 options={locationOptions}
                 getOptionLabel={(o: LocationOption | string) => typeof o === 'string' ? o : o.label}
                 value={formData.startLocationKey ? locationOptions.find(o => o.value === formData.startLocationKey) : null}
-                onChange={(_, v) => handleChange('startLocationKey', (v as LocationOption)?.value || 'warehouseNYC')}
+                onChange={(_, v) => handleChange('startLocationKey', (v as LocationOption)?.value || 'brailaWarehouse')}
                 renderInput={(params) => (
                   <TextField
                     {...params}
@@ -256,7 +278,7 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
                 options={locationOptions}
                 getOptionLabel={(o: LocationOption | string) => typeof o === 'string' ? o : o.label}
                 value={formData.endLocationKey ? locationOptions.find(o => o.value === formData.endLocationKey) : null}
-                onChange={(_, v) => handleChange('endLocationKey', (v as any)?.value || 'clientA')}
+                onChange={(_, v) => handleChange('endLocationKey', (v as LocationOption)?.value || 'galatiDepot')}
                 renderInput={(params) => (
                   <TextField
                     {...params}
@@ -360,8 +382,8 @@ export const TripForm: React.FC<TripFormProps> = ({ open, onClose, onSubmit, edi
 
       <DialogActions sx={{ p: 2, pt: 0 }}>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" onClick={handleSubmit} disabled={open && !editingTrip && !availableDrivers.length}>
-          {editingTrip ? 'Update Trip' : 'Create Trip'}
+        <Button variant="contained" onClick={() => void handleSubmit()} disabled={saving || (open && !editingTrip && !availableDrivers.length)}>
+          {saving ? 'Saving…' : editingTrip ? 'Update Trip' : 'Create Trip'}
         </Button>
       </DialogActions>
     </Dialog>

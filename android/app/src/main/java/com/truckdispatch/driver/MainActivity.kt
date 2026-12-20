@@ -352,7 +352,7 @@ private fun LoginScreen(onLoggedIn: () -> Unit) {
                                 )
                                 onLoggedIn()
                             } catch (e: Exception) {
-                                error = "Cannot reach the server. Check the server is on and the phone is on the same network."
+                                error = "Cannot reach the database. Check the phone has internet."
                             } finally {
                                 busy = false
                             }

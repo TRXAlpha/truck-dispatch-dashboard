@@ -73,6 +73,30 @@ export function resolvePlaceName(latitude: number, longitude: number): Promise<s
   return task;
 }
 
+/** Look up coordinates for a typed address. Returns null when Photon finds nothing. */
+export async function geocodeAddress(query: string): Promise<{ latitude: number; longitude: number; address: string } | null> {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&limit=1`;
+  const response = await fetch(url);
+  if (!response.ok) return null;
+  const data = (await response.json()) as {
+    features?: Array<{
+      geometry?: { coordinates?: [number, number] };
+      properties?: Record<string, unknown>;
+    }>;
+  };
+  const feature = data.features?.[0];
+  const coordinates = feature?.geometry?.coordinates;
+  if (!coordinates || coordinates.length < 2) return null;
+  const [longitude, latitude] = coordinates;
+  return {
+    latitude,
+    longitude,
+    address: labelFromPhoton(feature?.properties) || trimmed,
+  };
+}
+
 /** Fill driver.currentLocation.address with the place at that GPS point. */
 export async function withPlaceNames<T extends { currentLocation?: { latitude: number; longitude: number; address?: string } }>(
   drivers: T[],
