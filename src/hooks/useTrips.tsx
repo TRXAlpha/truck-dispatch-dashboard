@@ -4,16 +4,19 @@ import { MOCK_TRIPS, MOCK_DRIVERS } from '../data/mockData';
 import { useAuth } from './useAuth';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
+  deleteDriverRow,
   deleteTripRow,
   fetchDrivers,
   fetchLatestLocations,
   fetchTrips,
   insertDriver,
   insertTrip,
+  updateDriverRow,
   updateDriverStatus,
   updateTripRow,
 } from '../lib/supabaseApi';
 import { ensureUuid } from '../lib/supabaseMappers';
+import { normalizePhone, phoneDigits, phonesMatch } from '../lib/phone';
 import { cachedPlaceName, coordinateLabel, resolvePlaceName } from '../lib/placeName';
 import type { DbLatestLocation } from '../lib/supabaseTypes';
 import { roadDistanceKm } from '../lib/roadDistance';
@@ -25,12 +28,34 @@ interface TripsContextType {
   error: string | null;
   lastSyncedAt: string | null;
   addTrip: (trip: Trip) => void;
-  addDriver: (input: { name: string; phone: string; licenseNumber?: string }) => Promise<boolean>;
+  addDriver: (input: DriverInput) => Promise<DriverResult>;
+  updateDriver: (driverId: string, input: DriverInput) => Promise<DriverResult>;
+  removeDriver: (driverId: string) => Promise<DriverResult>;
   updateTrip: (trip: Trip) => void;
   deleteTrip: (tripId: string) => void;
   getTripsByDriver: (driverId: string) => Trip[];
   refreshDriverLocations: () => void;
   reload: () => void;
+}
+
+export interface DriverInput {
+  name: string;
+  phone: string;
+  licenseNumber?: string;
+}
+
+/** driver on success, error (a sentence for the dispatcher) on failure. */
+export interface DriverResult {
+  driver?: Driver;
+  error?: string;
+}
+
+/** Turn a Supabase/Postgres error into a sentence for the dispatcher. */
+function friendlyDbError(err: unknown): string {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === '23505') return 'A driver with this phone number already exists.';
+  if (code === '42501') return 'The database refused the change. Sign out and sign in again.';
+  return 'Could not save. Check the connection and try again.';
 }
 
 const TripsContext = createContext<TripsContextType | undefined>(undefined);
@@ -267,25 +292,33 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     setTrips((prev) => [...prev, withIds]);
   };
 
-  const addDriver = async (input: { name: string; phone: string; licenseNumber?: string }) => {
+  /**
+   * Check a driver form before it is saved. Returns an error for the
+   * dispatcher, or null. exceptId skips the driver being edited.
+   */
+  const driverInputError = (input: DriverInput, exceptId?: string): string | null => {
+    if (!input.name.trim()) return 'Enter the driver name.';
+    if (phoneDigits(input.phone).length < 9) return 'Enter a phone number with at least 9 digits.';
+    const clash = drivers.find((d) => d.id !== exceptId && phonesMatch(d.phone, input.phone));
+    if (clash) return `${clash.name} already uses this phone number. Each driver needs their own.`;
+    return null;
+  };
+
+  const addDriver = async (input: DriverInput): Promise<DriverResult> => {
+    const invalid = driverInputError(input);
+    if (invalid) return { error: invalid };
+    const clean = { ...input, name: input.name.trim(), phone: normalizePhone(input.phone) };
     const companyId = company?.id;
-    if (!input.name.trim() || !input.phone.trim()) return false;
 
     if (usingSupabase && companyId) {
       try {
-        const saved = await insertDriver({
-          companyId,
-          name: input.name,
-          phone: input.phone,
-          licenseNumber: input.licenseNumber,
-        });
+        const saved = await insertDriver({ companyId, ...clean });
         setDrivers((prev) => [...prev, saved].sort((a, b) => a.name.localeCompare(b.name)));
         setLastSyncedAt(new Date().toISOString());
-        return true;
+        return { driver: saved };
       } catch (err) {
         console.error('insertDriver failed', err);
-        setError(err instanceof Error ? err.message : 'Failed to add driver');
-        return false;
+        return { error: friendlyDbError(err) };
       }
     }
 
@@ -293,16 +326,74 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     const local: Driver = {
       id: `drv-${Date.now()}`,
       companyId: companyId || 'comp-001',
-      name: input.name.trim(),
-      phone: input.phone.trim(),
-      licenseNumber: input.licenseNumber?.trim() || '',
+      name: clean.name,
+      phone: clean.phone,
+      licenseNumber: clean.licenseNumber?.trim() || '',
       licenseExpiry: '',
       status: 'available',
       createdAt: now,
       updatedAt: now,
     };
     setDrivers((prev) => [...prev, local]);
-    return true;
+    return { driver: local };
+  };
+
+  const updateDriver = async (driverId: string, input: DriverInput): Promise<DriverResult> => {
+    const invalid = driverInputError(input, driverId);
+    if (invalid) return { error: invalid };
+    const clean = { ...input, name: input.name.trim(), phone: normalizePhone(input.phone) };
+
+    if (usingSupabase) {
+      try {
+        const saved = await updateDriverRow(driverId, clean);
+        setDrivers((prev) =>
+          prev.map((d) => (d.id === driverId ? { ...saved, currentLocation: d.currentLocation } : d)),
+        );
+        return { driver: saved };
+      } catch (err) {
+        console.error('updateDriverRow failed', err);
+        return { error: friendlyDbError(err) };
+      }
+    }
+
+    let updated: Driver | undefined;
+    setDrivers((prev) =>
+      prev.map((d) => {
+        if (d.id !== driverId) return d;
+        updated = {
+          ...d,
+          name: clean.name,
+          phone: clean.phone,
+          licenseNumber: clean.licenseNumber?.trim() || '',
+          updatedAt: new Date().toISOString(),
+        };
+        return updated;
+      }),
+    );
+    return { driver: updated };
+  };
+
+  /**
+   * Remove a driver. Refused while the driver has trips: the database
+   * would delete those trips (and their GPS history) with the driver.
+   */
+  const removeDriver = async (driverId: string): Promise<DriverResult> => {
+    const driverTrips = trips.filter((t) => t.driverId === driverId);
+    if (driverTrips.length > 0) {
+      return {
+        error: `This driver has ${driverTrips.length} trip(s). Removing the driver would delete them. Reassign or delete the trips first.`,
+      };
+    }
+    if (usingSupabase) {
+      try {
+        await deleteDriverRow(driverId);
+      } catch (err) {
+        console.error('deleteDriverRow failed', err);
+        return { error: friendlyDbError(err) };
+      }
+    }
+    setDrivers((prev) => prev.filter((d) => d.id !== driverId));
+    return {};
   };
 
   const updateTrip = (trip: Trip) => {
@@ -387,6 +478,8 @@ export function TripsProvider({ children }: { children: ReactNode }) {
         lastSyncedAt,
         addTrip,
         addDriver,
+        updateDriver,
+        removeDriver,
         updateTrip,
         deleteTrip,
         getTripsByDriver,

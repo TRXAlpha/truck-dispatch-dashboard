@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Box, Card, CardContent, Typography, Button, Chip, Avatar, TextField, Tooltip, IconButton, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
-import { Add, Search, DirectionsCar, Person, Map, Visibility, LocalShipping } from '@mui/icons-material';
+import { Box, Card, CardContent, Typography, Button, Chip, Avatar, TextField, Tooltip, IconButton } from '@mui/material';
+import { Add, Search, DirectionsCar, Person, Map, Visibility, LocalShipping, Edit, Send } from '@mui/icons-material';
 import { Driver, DriverStatus } from '../types';
 import { useTrips } from '../hooks/useTrips';
 import { useAuth } from '../hooks/useAuth';
@@ -8,13 +8,15 @@ import { useNavigate } from 'react-router-dom';
 import { DriverDetailDialog } from '../components/DriverDetailDialog';
 import { TripForm } from '../components/TripForm';
 import { TripDetailDialog } from '../components/TripDetailDialog';
+import { DriverFormDialog } from '../components/DriverFormDialog';
+import { DriverInviteDialog } from '../components/DriverInviteDialog';
 import { STATUS_LABELS, STATUS_COLORS } from '../data/mockData';
 import { Trip } from '../types';
 
 export const DriversPage: React.FC = () => {
   const navigate = useNavigate();
   const { company, usingSupabase } = useAuth();
-  const { trips, drivers, addTrip, addDriver, updateTrip } = useTrips();
+  const { trips, drivers, addTrip, addDriver, updateDriver, removeDriver, updateTrip } = useTrips();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | DriverStatus>('all');
   const [showDriverDetail, setShowDriverDetail] = useState(false);
@@ -22,11 +24,15 @@ export const DriversPage: React.FC = () => {
   const [showTripForm, setShowTripForm] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
-  const [showAddDriver, setShowAddDriver] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newPhone, setNewPhone] = useState('');
-  const [newLicense, setNewLicense] = useState('');
-  const [adding, setAdding] = useState(false);
+  // Driver form: open with null = add, with a driver = edit.
+  const [driverForm, setDriverForm] = useState<{ open: boolean; driver: Driver | null }>({ open: false, driver: null });
+  // Changes on each open so the form starts fresh.
+  const [driverFormKey, setDriverFormKey] = useState(0);
+  const openDriverForm = (driver: Driver | null) => {
+    setDriverFormKey((k) => k + 1);
+    setDriverForm({ open: true, driver });
+  };
+  const [invite, setInvite] = useState<{ driver: Driver; justAdded: boolean } | null>(null);
 
   const filteredDrivers = drivers.filter(d => {
     const matchesSearch = d.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -90,7 +96,7 @@ export const DriversPage: React.FC = () => {
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          <Button variant="outlined" startIcon={<Person />} onClick={() => setShowAddDriver(true)}>
+          <Button variant="outlined" startIcon={<Person />} onClick={() => openDriverForm(null)}>
             Add Driver
           </Button>
           <Tooltip title="Create new trip for available driver">
@@ -179,8 +185,18 @@ export const DriversPage: React.FC = () => {
 
               <Box sx={{ display: 'flex', gap: 1 }}>
                 <Tooltip title="View details">
-                  <IconButton onClick={() => handleViewDriver(driver)} aria-label="View driver">
+                  <IconButton onClick={() => handleViewDriver(driver)} aria-label={`View ${driver.name}`}>
                     <Visibility />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Send the app to this driver">
+                  <IconButton onClick={() => setInvite({ driver, justAdded: false })} aria-label={`Send the app to ${driver.name}`}>
+                    <Send />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Edit or remove">
+                  <IconButton onClick={() => openDriverForm(driver)} aria-label={`Edit ${driver.name}`}>
+                    <Edit />
                   </IconButton>
                 </Tooltip>
                 {driver.status === 'available' && (
@@ -237,45 +253,28 @@ export const DriversPage: React.FC = () => {
         initialDriverId={selectedDriver?.id}
       />
 
-      <Dialog open={showAddDriver} onClose={() => setShowAddDriver(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Add driver</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-          <Typography variant="body2" color="text.secondary">
-            {usingSupabase
-              ? 'The Android app signs in with this phone number and the company security code.'
-              : 'Saved in this browser. Connect Supabase so the Android app can use the same driver.'}
-          </Typography>
-          <TextField label="Name" value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
-          <TextField
-            label="Phone"
-            value={newPhone}
-            onChange={(e) => setNewPhone(e.target.value)}
-            placeholder="0729718100"
-            helperText="Driver app login. Spaces and +40 prefixes still match."
-          />
-          <TextField label="License (optional)" value={newLicense} onChange={(e) => setNewLicense(e.target.value)} />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setShowAddDriver(false)}>Cancel</Button>
-          <Button
-            variant="contained"
-            disabled={adding || !newName.trim() || !newPhone.trim()}
-            onClick={async () => {
-              setAdding(true);
-              const ok = await addDriver({ name: newName, phone: newPhone, licenseNumber: newLicense });
-              setAdding(false);
-              if (ok) {
-                setShowAddDriver(false);
-                setNewName('');
-                setNewPhone('');
-                setNewLicense('');
-              }
-            }}
-          >
-            Save driver
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <DriverFormDialog
+        key={driverFormKey}
+        open={driverForm.open}
+        driver={driverForm.driver}
+        usingSupabase={usingSupabase}
+        onClose={() => setDriverForm({ open: false, driver: null })}
+        onSave={(input) => (driverForm.driver ? updateDriver(driverForm.driver.id, input) : addDriver(input))}
+        onRemove={(driver) => removeDriver(driver.id)}
+        onSaved={(driver, isNew) => {
+          setDriverForm({ open: false, driver: null });
+          // Right after adding, show how to get the driver onto the app.
+          if (isNew) setInvite({ driver, justAdded: true });
+        }}
+      />
+
+      <DriverInviteDialog
+        open={!!invite}
+        driver={invite?.driver ?? null}
+        justAdded={invite?.justAdded}
+        companyCode={company?.securityCode ?? ''}
+        onClose={() => setInvite(null)}
+      />
     </Box>
   );
 };

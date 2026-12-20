@@ -124,6 +124,32 @@ export async function insertDriver(input: {
   return mapDriver(data as DbDriver);
 }
 
+/** Change a driver's name, phone or license. */
+export async function updateDriverRow(
+  driverId: string,
+  input: { name: string; phone: string; licenseNumber?: string },
+): Promise<Driver> {
+  const { data, error } = await client()
+    .from('drivers')
+    .update({
+      name: input.name.trim(),
+      phone: input.phone.trim(),
+      license_number: input.licenseNumber?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', driverId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return mapDriver(data as DbDriver);
+}
+
+/** Delete a driver. The database also deletes the driver's trips and pings. */
+export async function deleteDriverRow(driverId: string): Promise<void> {
+  const { error } = await client().from('drivers').delete().eq('id', driverId);
+  if (error) throw error;
+}
+
 /** Keep driver.status / current_trip_id in sync when the dispatcher changes a trip. */
 export async function updateDriverStatus(
   driverId: string,
