@@ -82,7 +82,8 @@ class LocationTrackingService : Service(), LocationListener {
         }
         runCatching {
             locationManager.requestLocationUpdates(
-                LocationManager.NETWORK_PROVIDER, 10_000L, 15f, this
+                // 0 m: a parked phone indoors (no GPS fix) must still report.
+                LocationManager.NETWORK_PROVIDER, 10_000L, 0f, this
             )
         }
         // Send queued pings from earlier (offline period) if any.
