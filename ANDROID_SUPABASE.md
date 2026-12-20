@@ -47,7 +47,7 @@ Default with no flags: `http://10.0.2.2:54321` (emulator) and a placeholder key.
 1. Dispatcher signs in on the web with `APEX-2024`.
 2. Dispatcher adds a driver (phone) and assigns a trip. Both rows go to Postgres.
 3. Driver signs in on Android with the same code + phone (spaces / `+40` still match).
-4. Android polls trips every 8 seconds. Web polls drivers, trips, and GPS every 8 seconds.
+4. Android polls trips every 8 seconds. Web polls GPS positions every 2 seconds, and drivers and trips every 10 seconds.
 5. Start trip on the phone → trip `in_progress`, driver `on_trip`, GPS pings land in `location_pings`.
 6. Web map reads `latest_location_by_driver` and fits to those pings.
 
@@ -55,12 +55,12 @@ Default with no flags: `http://10.0.2.2:54321` (emulator) and a placeholder key.
 1. Install the debug APK.
 2. Sign in: `APEX-2024` / `0729718100`.
 3. Allow location.
-4. Start a trip. On the web, Refresh or wait ~8s — status and map should update.
+4. Start a trip. On the web, wait ~10 s — status and map should update.
 
 ## Web dashboard
-1. Copy `.env.example` to `.env` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+1. Copy `.env.example` to `.env` with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`).
 2. `npm run dev` — login `APEX-2024`.
 3. If env vars are missing, the web app stays in mock/localStorage mode.
 
 ## Warnings
-- Database rules allow open access. Local prototype only. Do not put this on the public internet.
+- The migration's database rules allow open access. Local prototype only. On a hosted project, use rules that check the `x-company-code` header (see README, Security).
