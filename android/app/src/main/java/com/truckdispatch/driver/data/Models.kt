@@ -80,4 +80,6 @@ data class Session(
     val driverId: String,
     val driverName: String,
     val phone: String,
+    /** Security code sent as x-company-code on every request. */
+    val companyCode: String = "",
 )

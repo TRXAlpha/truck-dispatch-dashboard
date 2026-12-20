@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Company } from '../types';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured, setCompanyCode } from '../lib/supabase';
 import { findCompanyByCode, findCompanyById } from '../lib/supabaseApi';
 
 interface AuthContextType {
@@ -64,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const parsed = JSON.parse(stored) as StoredAuth;
         if (usingSupabase) {
+          setCompanyCode(parsed.code);
           const found = parsed.companyId
             ? await findCompanyById(parsed.companyId)
             : await findCompanyByCode(parsed.code);
@@ -93,8 +94,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (usingSupabase) {
       try {
+        setCompanyCode(normalized);
         const found = await findCompanyByCode(normalized);
-        if (!found) return false;
+        if (!found) {
+          setCompanyCode('');
+          return false;
+        }
         setCompany(found);
         const payload: StoredAuth = {
           code: found.securityCode,
@@ -127,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    setCompanyCode('');
     setCompany(null);
     localStorage.removeItem(STORAGE_KEY);
   };

@@ -21,8 +21,25 @@ const looksConfigured =
 
 export const isSupabaseConfigured = (): boolean => looksConfigured;
 
+/**
+ * The database rules show a company's rows only when the request sends its
+ * security code in the x-company-code header. Set it at login and restore.
+ */
+let companyCode = '';
+
+export function setCompanyCode(code: string): void {
+  companyCode = code.trim().toUpperCase();
+}
+
+const fetchWithCompanyCode: typeof fetch = (input, init) => {
+  const headers = new Headers(init?.headers);
+  if (companyCode) headers.set('x-company-code', companyCode);
+  return fetch(input, { ...init, headers });
+};
+
 export const supabase: SupabaseClient | null = looksConfigured
   ? createClient(url, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithCompanyCode },
     })
   : null;

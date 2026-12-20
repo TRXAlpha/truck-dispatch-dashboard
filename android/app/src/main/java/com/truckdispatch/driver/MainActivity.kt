@@ -348,7 +348,7 @@ private fun LoginScreen(onLoggedIn: () -> Unit) {
                                 }
                                 SessionStore.saveSession(
                                     context,
-                                    Session(company.id, company.name, driver.id, driver.name, driver.phone),
+                                    Session(company.id, company.name, driver.id, driver.name, driver.phone, company.securityCode),
                                 )
                                 onLoggedIn()
                             } catch (e: Exception) {
