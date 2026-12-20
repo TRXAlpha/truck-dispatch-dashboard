@@ -14,7 +14,8 @@ import {
   updateTripRow,
 } from '../lib/supabaseApi';
 import { ensureUuid } from '../lib/supabaseMappers';
-import { resolvePlaceName } from '../lib/placeName';
+import { cachedPlaceName, coordinateLabel, resolvePlaceName } from '../lib/placeName';
+import type { DbLatestLocation } from '../lib/supabaseTypes';
 import { roadDistanceKm } from '../lib/roadDistance';
 
 interface TripsContextType {
@@ -33,7 +34,42 @@ interface TripsContextType {
 }
 
 const TripsContext = createContext<TripsContextType | undefined>(undefined);
-const POLL_MS = 8000;
+/** Trips, driver status and the rest: changes rarely. */
+const FULL_POLL_MS = 10_000;
+/** Latest GPS position of each driver: one small query, so poll it often. */
+const LOCATION_POLL_MS = 2_000;
+
+/** Use the place name if it is already known. Never waits for a lookup. */
+function withKnownPlaceName(driver: Driver): Driver {
+  const loc = driver.currentLocation;
+  if (!loc) return driver;
+  const name = cachedPlaceName(loc.latitude, loc.longitude);
+  return name && name !== loc.address ? { ...driver, currentLocation: { ...loc, address: name } } : driver;
+}
+
+function pingTime(driver?: Driver): number {
+  const t = driver?.currentLocation?.timestamp;
+  return t ? Date.parse(t) : 0;
+}
+
+/** Put the latest GPS pings onto the drivers. Keeps a newer position if one is already shown. */
+function applyPings(prev: Driver[], pings: DbLatestLocation[]): Driver[] {
+  const byId = new Map(pings.map((p) => [p.driver_id, p]));
+  return prev.map((driver) => {
+    const ping = byId.get(driver.id);
+    if (!ping || Date.parse(ping.recorded_at) <= pingTime(driver)) return driver;
+    return withKnownPlaceName({
+      ...driver,
+      currentLocation: {
+        latitude: ping.latitude,
+        longitude: ping.longitude,
+        accuracy: ping.accuracy ?? undefined,
+        timestamp: ping.recorded_at,
+        address: coordinateLabel(ping.latitude, ping.longitude),
+      },
+    });
+  });
+}
 
 /** Replace a hand-entered distance with the current road distance and save it. */
 async function correctTripDistances(trips: Trip[]): Promise<Trip[]> {
@@ -109,6 +145,27 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('trucktrack_drivers', JSON.stringify(drivers));
   }, [trips, drivers, usingSupabase]);
 
+  /** Look up missing place names in the background, then show them. */
+  const fillPlaceNames = useCallback((points: Array<{ latitude: number; longitude: number }>) => {
+    for (const point of points) {
+      if (cachedPlaceName(point.latitude, point.longitude)) continue;
+      void resolvePlaceName(point.latitude, point.longitude).then(() => {
+        setDrivers((prev) => prev.map(withKnownPlaceName));
+      });
+    }
+  }, []);
+
+  const pollLocations = useCallback(async (companyId: string) => {
+    try {
+      const pings = await fetchLatestLocations(companyId);
+      setDrivers((prev) => applyPings(prev, pings));
+      fillPlaceNames(pings);
+      setLastSyncedAt(new Date().toISOString());
+    } catch (err) {
+      console.error('Location poll failed', err);
+    }
+  }, [fillPlaceNames]);
+
   const loadFromSupabase = useCallback(async (companyId: string, quiet = false) => {
     if (!quiet) setLoading(true);
     try {
@@ -117,7 +174,17 @@ export function TripsProvider({ children }: { children: ReactNode }) {
         fetchTrips(companyId),
       ]);
       const nextTrips = await correctTripDistances(fetchedTrips);
-      setDrivers(nextDrivers);
+      // A location poll may have shown a newer position while this ran.
+      setDrivers((prev) =>
+        nextDrivers.map((driver) => {
+          const shown = prev.find((d) => d.id === driver.id);
+          const located = shown && pingTime(shown) > pingTime(driver)
+            ? { ...driver, currentLocation: shown.currentLocation }
+            : driver;
+          return withKnownPlaceName(located);
+        }),
+      );
+      fillPlaceNames(nextDrivers.flatMap((d) => (d.currentLocation ? [d.currentLocation] : [])));
       setTrips(nextTrips);
       setError(null);
       setLastSyncedAt(new Date().toISOString());
@@ -127,7 +194,7 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, []);
+  }, [fillPlaceNames]);
 
   useEffect(() => {
     if (!usingSupabase) {
@@ -140,12 +207,38 @@ export function TripsProvider({ children }: { children: ReactNode }) {
       setDrivers([]);
       return;
     }
-    void loadFromSupabase(company.id);
-    const timer = window.setInterval(() => {
-      void loadFromSupabase(company.id, true);
-    }, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [company?.id, usingSupabase, loadFromSupabase]);
+    const companyId = company.id;
+    let stopped = false;
+    let fullTimer: number | undefined;
+    let locationTimer: number | undefined;
+
+    // setTimeout after each poll ends, not setInterval: a slow network
+    // never piles up overlapping requests. Hidden tabs skip the work.
+    const fullLoop = async () => {
+      if (!document.hidden) await loadFromSupabase(companyId, true);
+      if (!stopped) fullTimer = window.setTimeout(fullLoop, FULL_POLL_MS);
+    };
+    const locationLoop = async () => {
+      if (!document.hidden) await pollLocations(companyId);
+      if (!stopped) locationTimer = window.setTimeout(locationLoop, LOCATION_POLL_MS);
+    };
+    const onVisible = () => {
+      if (!document.hidden) void pollLocations(companyId);
+    };
+
+    void loadFromSupabase(companyId).then(() => {
+      if (stopped) return;
+      fullTimer = window.setTimeout(fullLoop, FULL_POLL_MS);
+      locationTimer = window.setTimeout(locationLoop, LOCATION_POLL_MS);
+    });
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      window.clearTimeout(fullTimer);
+      window.clearTimeout(locationTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [company?.id, usingSupabase, loadFromSupabase, pollLocations]);
 
   const addTrip = (trip: Trip) => {
     const companyId = company?.id ?? trip.companyId;
@@ -254,40 +347,7 @@ export function TripsProvider({ children }: { children: ReactNode }) {
 
   const refreshDriverLocations = () => {
     if (usingSupabase && company?.id) {
-      void (async () => {
-        try {
-          const pings = await fetchLatestLocations(company.id);
-          const byId = new Map(pings.map((p) => [p.driver_id, p]));
-          const located = await Promise.all(
-            pings.map(async (ping) => ({
-              ping,
-              address: await resolvePlaceName(ping.latitude, ping.longitude),
-            })),
-          );
-          const addressByDriver = new Map(located.map((item) => [item.ping.driver_id, item.address]));
-          setDrivers((prev) =>
-            prev.map((driver) => {
-              const ping = byId.get(driver.id);
-              if (!ping) return { ...driver, updatedAt: new Date().toISOString() };
-              return {
-                ...driver,
-                updatedAt: new Date().toISOString(),
-                currentLocation: {
-                  latitude: ping.latitude,
-                  longitude: ping.longitude,
-                  accuracy: ping.accuracy ?? undefined,
-                  timestamp: ping.recorded_at,
-                  address: addressByDriver.get(driver.id),
-                },
-              };
-            }),
-          );
-          setLastSyncedAt(new Date().toISOString());
-        } catch (err) {
-          console.error('refreshDriverLocations failed', err);
-          setError(err instanceof Error ? err.message : 'Failed to refresh locations');
-        }
-      })();
+      void pollLocations(company.id);
       return;
     }
 

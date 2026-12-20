@@ -8,8 +8,15 @@ const cache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 let chain: Promise<void> = Promise.resolve();
 
+// 3 decimals = about 110 m. A moving truck then needs a new lookup only
+// every few hundred metres, not on every GPS ping.
 function cacheKey(latitude: number, longitude: number): string {
-  return `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+  return `${latitude.toFixed(3)},${longitude.toFixed(3)}`;
+}
+
+/** The place name if it is already known, else null. Never waits. */
+export function cachedPlaceName(latitude: number, longitude: number): string | null {
+  return cache.get(cacheKey(latitude, longitude)) ?? null;
 }
 
 export function coordinateLabel(latitude: number, longitude: number): string {
@@ -30,7 +37,8 @@ async function lookupPlace(latitude: number, longitude: number): Promise<string>
   const url =
     `https://photon.komoot.io/reverse?lat=${encodeURIComponent(String(latitude))}` +
     `&lon=${encodeURIComponent(String(longitude))}`;
-  const response = await fetch(url);
+  // A slow or blocked Photon server must not hold up the map.
+  const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
   if (!response.ok) return fallback;
   const data = (await response.json()) as {
     features?: Array<{ properties?: Record<string, unknown> }>;

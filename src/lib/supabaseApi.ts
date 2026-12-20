@@ -1,6 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { mapCompany, mapDriver, mapTrip, tripToRow, ensureUuid } from './supabaseMappers';
-import { withPlaceNames } from './placeName';
 import type { DbCompany, DbDriver, DbLatestLocation, DbTrip } from './supabaseTypes';
 import type { Company, Driver, Trip } from '../types';
 
@@ -49,8 +48,8 @@ export async function fetchDrivers(companyId: string): Promise<Driver[]> {
     pingByDriver.set(ping.driver_id, ping);
   }
 
-  const mapped = ((drivers ?? []) as DbDriver[]).map((row) => mapDriver(row, pingByDriver.get(row.id)));
-  return withPlaceNames(mapped);
+  // Place names are filled in later (useTrips) so the map never waits on them.
+  return ((drivers ?? []) as DbDriver[]).map((row) => mapDriver(row, pingByDriver.get(row.id)));
 }
 
 export async function fetchTrips(companyId: string): Promise<Trip[]> {
